@@ -35,7 +35,6 @@ const markdown = (b) => ({
 });
 const C = {
   hn: (b) => { const h = JSON.parse(b).hits; return { items: h.length, newest: maxDate(h.map((x) => x.created_at)) }; },
-  jsonArray: (b) => ({ items: JSON.parse(b).length }),
   hfPapers: (b) => {
     const a = JSON.parse(b);
     return { items: a.length, newest: `max upvotes ${Math.max(0, ...a.map((x) => x.paper?.upvotes ?? 0))}` };
@@ -102,8 +101,8 @@ const SOURCES = [
   { name: 'lab_deepmind_rss', group: 'v1', count: C.feed, url: 'https://deepmind.google/blog/rss.xml' },
   { name: 'lab_google_research_rss', group: 'v1', count: C.feed, url: 'https://research.google/blog/rss/' },
   { name: 'lab_anthropic_sitemap', group: 'v1', count: C.sitemap, url: 'https://www.anthropic.com/sitemap.xml' },
-  // candidates (decide from the probe whether they ever join v1)
-  { name: 'cand_reddit_localllama', group: 'candidate', count: C.feed, url: 'https://www.reddit.com/r/LocalLLaMA/top/.rss?t=day' },
+  { name: 'reddit_localllama', group: 'v1', count: C.feed, url: 'https://www.reddit.com/r/LocalLLaMA/top/.rss?t=day' },
+  // candidates: Google News answers from GitHub's servers but stays deferred (docs/DESIGN.md §4 Later)
   ...GNEWS_QUERIES.map((q, i) => ({ name: `cand_gnews_q${i + 1}`, group: 'candidate', count: C.feed,
     url: `https://news.google.com/rss/search?q=${encodeURIComponent(`${q} when:1d`)}&hl=en-US&gl=US&ceid=US:en` })),
 ];
