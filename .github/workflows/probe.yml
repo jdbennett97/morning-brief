@@ -1,0 +1,28 @@
+name: Probe sources
+
+# M0a (docs/DESIGN.md §10): check every source from GitHub's servers, and record
+# the raw responses daily so the first recorded days become the M0d test set.
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: "17 13 * * *"   # daily recording; GitHub often starts scheduled runs hours late, which is fine here
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node tools/probe.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: probe-${{ github.run_id }}
+          path: out/probe/
+          retention-days: 90
