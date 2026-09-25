@@ -1,0 +1,12 @@
+{
+  "name": "morning-brief",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "probe": "node tools/probe.mjs",
+    "preflight": "node tools/preflight.mjs"
+  }
+}

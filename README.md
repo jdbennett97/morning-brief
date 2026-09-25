@@ -1,0 +1,21 @@
+# Morning Brief v2
+
+A private, once-a-day AI news brief. It follows topics and their popularity across the web, not a fixed list of sites. It only shows what clears a fixed bar, and it says so plainly on quiet days.
+
+The full design is in [docs/DESIGN.md](docs/DESIGN.md). It's built milestone by milestone, and each step has its own pass/fail gate.
+
+**Status: M0a**, the source probe and recorder. The old engine keeps sending the daily email until the M1 cutover.
+
+## Run locally (Node 22+)
+
+```
+node tools/probe.mjs            # check every source; raw responses saved to out/probe/<stamp>/
+node tools/probe.mjs hn hf_org  # only sources whose names start with these
+node tools/preflight.mjs        # check the OpenAI key and models (needs OPENAI_API_KEY in .env)
+```
+
+Copy `.env.example` to `.env` for local keys. `.env` is git-ignored.
+
+## In GitHub Actions
+
+`Probe sources` (`.github/workflows/probe.yml`) runs daily and on demand. It checks every source from GitHub's servers and uploads the raw responses as a 90-day artifact; these recorded days become the test set for M0d. Results appear in the run summary.

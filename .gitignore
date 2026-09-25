@@ -1,0 +1,8 @@
+# Secrets: never commit
+.env
+
+# Local run output (probe recordings, per-run stage outputs)
+out/
+
+node_modules/
+*.log
