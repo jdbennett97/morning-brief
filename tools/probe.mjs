@@ -15,16 +15,6 @@ const TIMEOUT_MS = 20_000;
 const now = new Date();
 const ymd = (d) => d.toISOString().slice(0, 10);
 
-// Techmeme snapshot URLs use US Eastern time: /YYMMDD/hHH00
-function techmemeSnapshot(hoursAgo) {
-  const d = new Date(now.getTime() - hoursAgo * 3600e3);
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York', year: '2-digit', month: '2-digit', day: '2-digit',
-    hour: '2-digit', hourCycle: 'h23',
-  }).formatToParts(d).map((x) => [x.type, x.value]));
-  return `https://www.techmeme.com/${p.year}${p.month}${p.day}/h${p.hour}00`;
-}
-
 // ---- counters: body -> {items, newest} ------------------------------------
 const count = (s, re) => (s.match(re) || []).length;
 const maxDate = (dates) => {
@@ -88,7 +78,10 @@ const SOURCES = [
   { name: 'hn_algolia', group: 'v1', count: C.hn,
     url: `https://hn.algolia.com/api/v1/search_by_date?tags=story&numericFilters=created_at_i>${since36h},points>=25&hitsPerPage=1000` },
   { name: 'techmeme_live', group: 'v1', count: C.techmeme, url: 'https://www.techmeme.com/' },
-  ...[6, 12, 18].map((h) => ({ name: `techmeme_snap_${h}h`, group: 'v1', count: C.techmeme, url: techmemeSnapshot(h) })),
+  // Hourly snapshots (/YYMMDD/hHH00) are blocked by Cloudflare from GitHub's servers (403, 2026-09-25);
+  // the river lists every headline of the last few days instead.
+  { name: 'techmeme_river', group: 'v1', count: (b) => ({ items: count(b, /class="ritem"/gi) }), url: 'https://www.techmeme.com/river' },
+  { name: 'techmeme_rss', group: 'v1', count: C.feed, url: 'https://www.techmeme.com/feed.xml' },
   { name: 'ainews', group: 'v1', count: C.ainews, url: 'https://www.latent.space/feed' },
   { name: 'hf_papers_today', group: 'v1', count: C.hfPapers, url: `https://huggingface.co/api/daily_papers?date=${ymd(now)}` },
   { name: 'hf_papers_yesterday', group: 'v1', count: C.hfPapers, url: `https://huggingface.co/api/daily_papers?date=${ymd(new Date(now - 864e5))}` },
