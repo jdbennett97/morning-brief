@@ -66,12 +66,22 @@ async function runSource(ctx, name) {
   health.emitted = items.length;
   health.requests = ctx.http.log.filter((r) => r.source === name)
     .map(({ label, status, error, optional, ms }) => ({ label, status, error, optional, ms }));
+  notices.push(...assessHealth(health, conf, ctx.now, weekend));
+  return { items, health, notices };
+}
 
-  // ok: no error, and the source parsed a plausible number of entries (before filtering/diffing).
+/**
+ * Decide a source's health from what it parsed and which requests failed, and flag stale
+ * sources and feeds. Mutates `health` (ok, error, expected, stale, notes); returns notices.
+ * ok means: no error, and a plausible number of entries parsed (before filtering or diffing).
+ */
+export function assessHealth(health, conf, now, weekend) {
+  const name = health.source;
+  const notices = [];
   const exp = conf.expected ?? { min: 1, max: Infinity };
   const min = weekend && exp.weekendMin != null ? exp.weekendMin : exp.min;
   health.expected = { min, max: exp.max };
-  const required = health.requests.filter((r) => !r.optional);
+  const required = (health.requests ?? []).filter((r) => !r.optional);
   const failed = required.filter((r) => r.error);
   if (!health.error && required.length && failed.length === required.length) health.error = `all requests failed (${failed[0].error})`;
   if (!health.error && health.parsed === 0 && min > 0) health.error = 'empty_parse';
@@ -80,15 +90,15 @@ async function runSource(ctx, name) {
   if (failed.length && !health.error) health.notes.push(`${failed.length} of ${required.length} requests failed: ${failed.map((r) => `${r.label} ${r.error}`).join('; ')}`);
   health.ok = !health.error;
 
-  health.stale = staleness(ctx.now, health.newest_entry_at, conf.maxStalenessDays);
+  health.stale = staleness(now, health.newest_entry_at, conf.maxStalenessDays);
   if (health.stale) notices.push({ source: name, level: 'warn', code: 'stale', text: `${name}: newest entry is from ${health.newest_entry_at.slice(0, 10)}, older than ${conf.maxStalenessDays} days` });
   for (const sf of health.subfeeds ?? []) { // e.g. Lab Watch feeds, each with its own cadence
-    sf.stale = staleness(ctx.now, sf.newest_entry_at, sf.maxStalenessDays);
+    sf.stale = staleness(now, sf.newest_entry_at, sf.maxStalenessDays);
     if (sf.stale) notices.push({ source: name, level: 'warn', code: 'stale', text: `${name}/${sf.id}: newest entry is from ${sf.newest_entry_at.slice(0, 10)}, older than ${sf.maxStalenessDays} days` });
     if (sf.error) notices.push({ source: name, level: 'warn', code: 'subfeed_failed', text: `${name}/${sf.id}: ${sf.error}` });
   }
   if (!health.ok) notices.push({ source: name, level: 'warn', code: 'source_failed', text: `${name}: ${health.error}` });
-  return { items, health, notices };
+  return notices;
 }
 
 export default {
