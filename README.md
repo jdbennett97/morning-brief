@@ -11,7 +11,7 @@ The full design is in [docs/DESIGN.md](docs/DESIGN.md). It's built milestone by 
 ```
 node tools/probe.mjs            # check every source; raw responses saved to out/probe/<stamp>/
 node tools/probe.mjs hn hf_org  # only sources whose names start with these
-node tools/preflight.mjs        # check the OpenAI key and models (needs OPENAI_API_KEY in .env)
+node tools/preflight.mjs        # check the Gemini key, models and JSON output (needs GEMINI_API_KEY in .env)
 ```
 
 Copy `.env.example` to `.env` for local keys. `.env` is git-ignored.
