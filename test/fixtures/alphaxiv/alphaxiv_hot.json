@@ -1,0 +1,76 @@
+{
+ "papers": [
+  {
+   "id": "01a0d15e-acf3-7ac5-adf9-b165a532f5d3",
+   "universal_paper_id": "2609.28399",
+   "title": "Memory Attention",
+   "abstract": "Language models typically construct attention values from contextual hidden states, even when some of their content may be reusable across contexts. We investigate whether token-indexed memory can replace the dedicated value projection when complemented by contextual information. We propose Memory Attention (MA), which forms values by combining layer-specific token memory with contextual keys. The memory supplies token-specific representations, while the keys preserve context dependence. At inference, normalization can be folded into the memory tables, reducing value construction to lookup and addition. Token-indexed retrieval also enables CPU offloading with prefetching, reducing GPU parameter storage. Under matched training token budgets and with additional memory parameters, experiments across attention configurations show improved language modeling and average downstream performance.",
+   "metrics": {
+    "visits_count": {
+     "all": 2368,
+     "last_7_days": 2368
+    },
+    "total_votes": 29,
+    "public_total_votes": 96
+   },
+   "organization_info": [],
+   "github_url": "https://github.com/Joluck/memory-attention",
+   "github_stars": 8,
+   "publication_date": "2026-09-23T17:04:30.000Z"
+  },
+  {
+   "id": "01a0cfad-55bd-77a3-acf6-f6cd7b931645",
+   "universal_paper_id": "2609.ai-agents-discover-reverse-transcriptases",
+   "title": "Autonomous AI Agents Discover Reverse Transcriptases with Tandem Repeat Arrays",
+   "abstract": "Metagenomic databases hold vast quantities of unexplored genetic material that can seed tools for biotechnology and medicine, but discovery is limited by our ability to examine sequence data at scale. Here, we show that large language models (LLMs) in an autonomous harness can alleviate this bottleneck and surface novel molecular systems. We deployed Claude Code instances to survey reverse transcriptase (RT) loci across 1.9 billion protein clusters. Among the top candidates were array-associated RTs (ART), a novel family of jumbo-phage RTs coupled with an array of ~200-nucleotide units and a dedicated partner gene. Session transcripts show that Claude identified the ART family by directly examining its DNA sequences and recognizing the atypical repeats, a behavior attributable to specific Mythos 5 internal signals that respond to repeated DNA. ART arrays are highly expressed and appear as discrete units during Staphylococcus phage infection, suggesting an RT system directed by a repertoire of distinct RNAs. These findings indicate that LLMs can autonomously detect anomalies and drive analyses to initiate biological discoveries.",
+   "metrics": {
+    "visits_count": {
+     "all": 1959,
+     "last_7_days": 612
+    },
+    "total_votes": 7,
+    "public_total_votes": 51
+   },
+   "organization_info": [
+    {
+     "name": "Anthropic"
+    }
+   ],
+   "github_url": null,
+   "github_stars": null,
+   "publication_date": "2026-09-23T00:00:00.000Z"
+  },
+  {
+   "id": "01a0d62a-9cfd-73fb-bed4-2859f62cf332",
+   "universal_paper_id": "2609.30063",
+   "title": "Self-Play Pretraining with Zero Data",
+   "abstract": "Advances in language modeling have been driven by scaling pretraining on ever more data. Yet, the training data is still largely curated on the model's behalf. A more general approach to pretraining would let the model learn to generate the data most useful for its own improvement. This would provide an effectively unbounded source of training data, limited by compute rather than human knowledge. We introduce Self-Play Pretraining with Zero Data, an initial proof-of-concept towards realizing this vision. Our procedure casts synthetic data generation as a search over the space of all computable structure, taking inspiration from Solomonoff induction. Starting from random initialization, two models learn in tandem: a generator proposes programs interpreted by a universal Turing machine, generating byte sequences, while a learner autoregressively predicts these byte sequences. The learner is trained with standard cross-entropy, while the generator is trained with reinforcement learning to produce sequences at the frontier of the learner's capabilities, yielding an adaptive curriculum. A universal Turing machine gives us a search space over all computable data-generating processes, imposing little domain-specific structure, and self-play searches over this space for useful training data. We test whether zero-shot performance on natural data improves predictably with self-play compute; this is a clean test of transfer since neither generator nor learner is trained on natural data. Across several natural datasets, zero-shot loss exhibits predictable scaling in compute. The models also exhibit in-context learning, and discover recognizable mathematical sequences during training.",
+   "metrics": {
+    "visits_count": {
+     "all": 102,
+     "last_7_days": 102
+    },
+    "total_votes": 2,
+    "public_total_votes": 13
+   },
+   "organization_info": [
+    {
+     "name": "Tel Aviv University"
+    },
+    {
+     "name": "Stanford University"
+    },
+    {
+     "name": "LAPTh"
+    },
+    {
+     "name": "USMB"
+    }
+   ],
+   "github_url": null,
+   "github_stars": null,
+   "publication_date": "2026-09-24T16:23:01.000Z"
+  }
+ ],
+ "page": 0
+}

@@ -1,0 +1,100 @@
+{
+ "hits": [
+  {
+   "objectID": "49846391",
+   "title": "Jevmem – automatic project memory for Claude Code, built on Jev",
+   "url": "https://github.com/Avinash-jetwani/jevmem",
+   "points": 49,
+   "num_comments": 36,
+   "created_at": "2026-09-25T16:04:04Z",
+   "created_at_i": 1790352244,
+   "author": "avinashjetwani",
+   "_tags": [
+    "story",
+    "author_avinashjetwani",
+    "story_49846391"
+   ]
+  },
+  {
+   "objectID": "49845998",
+   "title": "Gravity Seems Holographic. What Does That Mean for Reality?",
+   "url": "https://www.quantamagazine.org/gravity-seems-holographic-what-does-that-mean-for-reality-20260925/",
+   "points": 49,
+   "num_comments": 55,
+   "created_at": "2026-09-25T15:31:02Z",
+   "created_at_i": 1790350262,
+   "author": "ibobev",
+   "_tags": [
+    "story",
+    "author_ibobev",
+    "story_49845998",
+    "front_page"
+   ]
+  },
+  {
+   "objectID": "49845977",
+   "title": "U.S. appeals court upholds designation of Anthropic as supply chain risk",
+   "url": "https://www.cnbc.com/2026/09/25/pentagon-anthropic-ai-risk-appeals-court.html",
+   "points": 215,
+   "num_comments": 309,
+   "created_at": "2026-09-25T15:29:25Z",
+   "created_at_i": 1790350165,
+   "author": "cramer4next",
+   "_tags": [
+    "story",
+    "author_cramer4next",
+    "story_49845977",
+    "front_page"
+   ]
+  },
+  {
+   "objectID": "49845952",
+   "title": "Classified Estimates Show the NSA Is Paying Billions to Test AI Models",
+   "url": "https://www.washingtonsun.com/technology/classified-estimates-nsa-paying-billions-to-test-ai-models",
+   "points": 130,
+   "num_comments": 69,
+   "created_at": "2026-09-25T15:27:35Z",
+   "created_at_i": 1790350055,
+   "author": "rdmuser",
+   "_tags": [
+    "story",
+    "author_rdmuser",
+    "story_49845952",
+    "front_page"
+   ]
+  },
+  {
+   "objectID": "49845133",
+   "title": "Factorio that you can touch",
+   "url": "https://factorio.com/blog/post/fff-447",
+   "points": 179,
+   "num_comments": 32,
+   "created_at": "2026-09-25T14:24:42Z",
+   "created_at_i": 1790346282,
+   "author": "ibobev",
+   "_tags": [
+    "story",
+    "author_ibobev",
+    "story_49845133",
+    "front_page"
+   ]
+  },
+  {
+   "objectID": "49840001",
+   "title": "Ask HN: How are you evaluating agent reliability?",
+   "url": null,
+   "story_text": "<p>We run &quot;evals&quot; nightly.</p>",
+   "points": 88,
+   "num_comments": 120,
+   "created_at": "2026-09-25T09:00:00Z",
+   "created_at_i": 1790326800,
+   "author": "someone",
+   "_tags": [
+    "story",
+    "ask_hn"
+   ]
+  }
+ ],
+ "nbHits": 6,
+ "hitsPerPage": 1000
+}

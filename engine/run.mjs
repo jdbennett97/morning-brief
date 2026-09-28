@@ -46,7 +46,7 @@ async function main() {
   const now = opt.now ? new Date(opt.now) : (replay && recordingTime(opt.replay)) || new Date();
   if (Number.isNaN(now.getTime())) throw new Error('could not determine the run time; pass --now <iso>');
   const edition = editionDate(now);
-  const outDir = path.join('out', 'runs', replay ? `${edition}-replay` : edition);
+  const outDir = path.join('out', 'runs', replay ? `${edition}-replay-${path.basename(path.resolve(opt.replay))}` : edition);
   fs.mkdirSync(outDir, { recursive: true });
 
   const stateDir = opt.state ?? (replay ? null : path.join('out', 'state'));

@@ -30,6 +30,28 @@ export function windowStart(now, lastPublishedAt = null, w = WINDOW) {
   return new Date(now.getTime() - hours * 3600e3);
 }
 
+function tzOffsetMs(date, tz) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(date).map((x) => [x.type, x.value]));
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - date.getTime();
+}
+
+/** A wall-clock time in `tz` (e.g. Techmeme's US Eastern timestamps) as a UTC Date. */
+export function zonedTimeToUtc(year, month, day, hour, minute, tz) {
+  const guess = Date.UTC(year, month - 1, day, hour, minute);
+  const first = guess - tzOffsetMs(new Date(guess), tz);
+  return new Date(guess - tzOffsetMs(new Date(first), tz)); // second pass settles DST edges
+}
+
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+
+/** Month name or abbreviation to 1-12, or null. */
+export function monthNumber(name) {
+  const i = MONTHS.findIndex((m) => m.startsWith(String(name).toLowerCase().slice(0, 3)));
+  return i < 0 ? null : i + 1;
+}
+
 /** Parse RSS/Atom/ISO/unix dates; null when missing or invalid. */
 export function parseDate(v) {
   if (v == null || v === '') return null;
