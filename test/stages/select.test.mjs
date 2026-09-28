@@ -1,0 +1,149 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseVersion, placeStory, select, versionBump } from '../../engine/stages/select.mjs';
+
+// Minimal assembled stories and judge rows (the fields select reads).
+const story = (id, f = {}) => ({
+  story_id: id, headline: f.headline ?? `Story ${id}`, vendor: f.vendor ?? null,
+  model_ids: f.model_ids ?? f.official_model_ids ?? [], official_model_ids: f.official_model_ids ?? [],
+  evidence: { band: f.band ?? 'low', evidence_score: f.score ?? 0 },
+  official: { artifacts: f.artifacts ?? [], independent_confirmations: f.conf ?? 0, tier1_vendor: f.tier1 ?? false },
+  memory: { status: f.memory ?? 'new' },
+});
+const jr = (f = {}) => ({
+  importance: 2, relevance: 3, matched_interest: 'strong: large language models', event_type: 'research', release_class: 'not_a_release',
+  followup_status: 'not_followup', followup_kind: 'none', source_quality: 'original_reporting', importance_reason: 'why', ...f,
+});
+const run = (pairs, opts = {}) => select(pairs.map(([s]) => s), { judged: Object.fromEntries(pairs.map(([s, j]) => [s.story_id, j])), failed: false }, { counts: { items: 250, streamsOk: 9, streamsExpected: 9 }, ...opts });
+const art = (kind, vendor = 'google') => ({ kind, vendor, ref: `${kind}-ref` });
+
+test('gate: a quiet weekend gives <= 3 cleared and the quiet line', () => {
+  const pairs = Array.from({ length: 20 }, (_, i) => [story(`s${i}`), jr({ importance: i % 2 ? 1 : 2 })]);
+  pairs.push([story('ok'), jr({ importance: 4, relevance: 4 })]);
+  const out = run(pairs);
+  assert.ok(out.counts.cleared <= 3);
+  assert.equal(out.day_type, 'quiet');
+  assert.equal(out.banner, 'Quiet day: 1 of 21 stories cleared the bar.');
+  assert.equal(out.summary_line, 'Scanned 250 items from 9 of 9 streams · 21 stories · 1 cleared the bar');
+});
+
+test('gate: an I2/R5 primary-source paper stays below the bar', () => {
+  const p = placeStory(story('paper'), jr({ importance: 2, relevance: 5, source_quality: 'primary', event_type: 'research' }), []);
+  assert.deepEqual([p.placement, p.below_reason], ['below', 'bar']);
+});
+
+test('gate: a Google post cross-posted in 3 RSS feeds, judged I2/R3, stays below (RSS is not a confirmation)', () => {
+  const s = story('g', { vendor: 'google', tier1: true, artifacts: [art('lab_post'), art('lab_post'), art('lab_post')], conf: 0, official_model_ids: ['gemini-3-9'] });
+  const p = placeStory(s, jr({ importance: 2, relevance: 3, event_type: 'model_release', release_class: 'notable_model' }), ['gemini-3-8']);
+  assert.equal(p.placement, 'below');
+});
+
+test('gate: a mislabeled release with 2 independent confirmations and a version bump becomes Big through the guard', () => {
+  const s = story('rel', { vendor: 'google', tier1: true, artifacts: [art('openrouter_new'), art('changelog')], conf: 2, official_model_ids: ['gemini-3-9-flash'] });
+  const p = placeStory(s, jr({ importance: 3, relevance: 5, event_type: 'model_release', release_class: 'notable_model' }), ['gemini-3-8-flash', 'gemini-3-8-pro']);
+  assert.equal(p.placement, 'big');
+  assert.deepEqual(p.rules, ['guard_fired']);
+});
+
+test('gate: Qwen3.8 Max Prime (a variant) stays below Big news', () => {
+  const s = story('prime', { vendor: 'qwen', tier1: true, artifacts: [art('openrouter_new', 'qwen'), art('hf_org_new', 'qwen')], conf: 2, official_model_ids: ['qwen3-8-max-prime'] });
+  const p = placeStory(s, jr({ importance: 3, relevance: 5, event_type: 'model_release', release_class: 'variant_or_relisting' }), ['qwen3-8-max']);
+  assert.equal(p.I, 2);
+  assert.notEqual(p.placement, 'big');
+  assert.equal(versionBump(s, ['qwen3-8-max']), false, 'a Prime SKU is a variant, not a version bump');
+});
+
+test('gate: a 3-day follow-up sequence gives Big, then Worth (update), then repeat', () => {
+  const rel = { vendor: 'anthropic', tier1: true, artifacts: [art('changelog', 'anthropic'), art('openrouter_new', 'anthropic')], conf: 2 };
+  const day1 = placeStory(story('s', rel), jr({ importance: 5, relevance: 5, event_type: 'model_release', release_class: 'new_version' }), []);
+  assert.equal(day1.placement, 'big');
+  const day2 = placeStory(story('s', { ...rel, memory: 'followup_candidate' }), jr({ importance: 5, relevance: 5, event_type: 'benchmark_eval', release_class: 'new_version', followup_status: 'substantive_update', followup_kind: 'measurement' }), []);
+  assert.deepEqual([day2.placement, day2.I, day2.followup], ['worth', 4, 'substantive_update'], 'a follow-up cannot be Big again');
+  const day3 = placeStory(story('s', { ...rel, memory: 'followup_candidate' }), jr({ importance: 4, relevance: 5, followup_status: 'repeat' }), []);
+  assert.deepEqual([day3.placement, day3.below_reason], ['below', 'repeat']);
+});
+
+test('gate: a 900-point hot take stays below', () => {
+  const p = placeStory(story('take', { band: 'high', score: 5 }), jr({ importance: 3, relevance: 5, source_quality: 'hot_take', event_type: 'opinion_analysis' }), []);
+  assert.deepEqual([p.placement, p.below_reason], ['below', 'quality']);
+});
+
+test('gate: an I4/R2 story goes to overflow', () => {
+  const out = run([[story('off'), jr({ importance: 4, relevance: 2, matched_interest: 'none' })]]);
+  assert.deepEqual(out.tiers.overflow, ['off']);
+  assert.equal(out.counts.cleared, 1);
+});
+
+test('the release rule needs a top lab and the lab\'s own channel; OpenRouter alone is not enough', () => {
+  const j = jr({ importance: 3, relevance: 5, event_type: 'model_release', release_class: 'new_version' });
+  assert.equal(placeStory(story('a', { vendor: 'openai', tier1: true, artifacts: [art('changelog', 'openai')] }), j, []).placement, 'big');
+  assert.notEqual(placeStory(story('b', { vendor: 'openai', tier1: true, artifacts: [art('openrouter_new', 'openai')] }), j, []).placement, 'big');
+  assert.notEqual(placeStory(story('c', { vendor: 'acme', tier1: false, artifacts: [art('changelog', 'acme')] }), j, []).placement, 'big');
+});
+
+test('popularity bumps 3 to 4 on a high band and 4 to 5 only when exceptional; low popularity never lowers a score', () => {
+  assert.equal(placeStory(story('a', { band: 'high' }), jr({ importance: 3, relevance: 3 }), []).I, 4);
+  assert.equal(placeStory(story('b', { band: 'exceptional' }), jr({ importance: 4, relevance: 3 }), []).I, 5);
+  assert.equal(placeStory(story('c', { band: 'exceptional' }), jr({ importance: 2, relevance: 5 }), []).I, 2, 'popularity cannot make junk important');
+  assert.equal(placeStory(story('d', { band: 'low' }), jr({ importance: 4, relevance: 4 }), []).I, 4);
+});
+
+test('Big news is never capped; Worth fills the rest of the 8-card budget (at least 3); extras overflow', () => {
+  const pairs = [];
+  for (let i = 0; i < 6; i++) pairs.push([story(`big${i}`), jr({ importance: 5, relevance: 5 })]);
+  for (let i = 0; i < 6; i++) pairs.push([story(`w${i}`, { score: i }), jr({ importance: 4, relevance: 4 })]);
+  const out = run(pairs);
+  assert.equal(out.tiers.big.length, 6);
+  assert.equal(out.tiers.worth.length, 3, 'cap = max(3, 8 - 6)');
+  assert.equal(out.tiers.overflow.length, 3);
+  assert.equal(out.day_type, 'busy');
+  assert.match(out.banner, /^Busy day: 12 stories cleared the bar\. Showing the top 9; 3 more are listed below\.$/);
+  assert.ok(out.flags.some((f) => f.code === 'many_big'), 'more than 4 Big stories is flagged');
+});
+
+test('the Worth reading lane takes popular on-topic analysis and tools, only in leftover slots', () => {
+  const lane = [story('essay', { band: 'high', score: 6 }), jr({ importance: 2, relevance: 5, event_type: 'opinion_analysis', source_quality: 'analysis' })];
+  assert.deepEqual(run([lane]).tiers.lane, ['essay']);
+  const notPopular = [story('essay2', { band: 'medium' }), jr({ importance: 2, relevance: 5, event_type: 'opinion_analysis', source_quality: 'analysis' })];
+  assert.deepEqual(run([notPopular]).tiers.lane, []);
+});
+
+test('zero cleared: the closest call is named with its scores and reason', () => {
+  const out = run([[story('a', { headline: 'A small paper' }), jr({ importance: 2, relevance: 4, importance_reason: 'an incremental result' })], [story('b'), jr({ importance: 1, relevance: 1, matched_interest: 'avoid: crypto price moves' })]]);
+  assert.equal(out.banner, 'Nothing cleared the bar today. Closest call: "A small paper" (I2·R4: an incremental result).');
+});
+
+test('sanity: no story at importance >= 3 despite a high band is a flatline (degraded)', () => {
+  const out = run([[story('a', { band: 'high' }), jr({ importance: 2 })], [story('b'), jr({ importance: 1 })]]);
+  assert.ok(out.flags.some((f) => f.code === 'flatline' && f.level === 'degraded'));
+});
+
+test('a failed judge lists only code-confirmed releases, unranked, and never falls back to feed order', () => {
+  const rel = story('rel', { vendor: 'openai', tier1: true, artifacts: [art('openrouter_new', 'openai'), art('changelog', 'openai')], conf: 2, official_model_ids: ['gpt-6-5'] });
+  const out = select([rel, story('news')], { judged: {}, failed: true, error: 'HTTP 400: API key not valid' }, { knownIds: ['gpt-6'] });
+  assert.deepEqual(out.tiers.unranked, ['rel']);
+  assert.deepEqual(out.cards, []);
+  assert.equal(out.banner, 'Ranking failed today (HTTP 400: API key not valid). Confirmed model releases are listed below, unranked.');
+  const none = select([story('news')], { judged: {}, failed: true, error: 'x' });
+  assert.match(none.banner, /Nothing is shown rather than unranked headlines\.$/);
+});
+
+test('release stories sharing a vendor and a model merge after select (no duplicate Big cards)', () => {
+  const a = story('launch', { vendor: 'anthropic', tier1: true, artifacts: [art('changelog', 'anthropic')], model_ids: ['claude-opus-5-5'] });
+  const b = story('coverage', { vendor: 'anthropic', tier1: true, artifacts: [art('lab_post', 'anthropic')], model_ids: ['claude-opus-5-5'] });
+  const j = jr({ importance: 5, relevance: 5, event_type: 'model_release', release_class: 'new_version' });
+  const out = run([[a, j], [b, j]]);
+  assert.equal(out.tiers.big.length, 1);
+  assert.equal(out.placements[out.tiers.big[0] === 'launch' ? 'coverage' : 'launch'].placement, 'merged');
+});
+
+test('parseVersion and versionBump', () => {
+  assert.deepEqual(parseVersion('claude-opus-5-5'), { line: 'claude-opus', version: [5, 5], variant: false });
+  assert.deepEqual(parseVersion('qwen3-8-max-prime'), { line: 'qwen', version: [3, 8], variant: true });
+  assert.deepEqual(parseVersion('gpt-6-sol-20260922'), { line: 'gpt', version: [6], variant: false });
+  const s = { official_model_ids: ['claude-opus-5-5'] };
+  assert.equal(versionBump(s, ['claude-opus-5', 'claude-sonnet-5']), true);
+  assert.equal(versionBump(s, ['claude-opus-5-5', 'claude-opus-5']), true, 'its own id (already in today\'s seen-set) does not count against it');
+  assert.equal(versionBump(s, ['claude-opus-5-5-fast', 'claude-opus-5']), false, 'the same version already known under another name is not a bump');
+  assert.equal(versionBump({ official_model_ids: ['brand-new-1'] }, []), false, 'a line never seen before is not a bump');
+});

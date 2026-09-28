@@ -60,7 +60,7 @@ export default {
       let add = repos.filter((m) => !seen.has(m.id));
       if (seen.bootstrap) {
         bootstrapped++;
-        add = add.filter((m) => new Date(m.createdAt).getTime() >= recentCut);
+        add = add.filter((m) => new Date(m.createdAt).getTime() >= recentCut && new Date(m.createdAt) <= ctx.now);
       } else if (res.json.length >= ctx.conf.limit) {
         // A full list shifts when a listed repo is deleted or made private, pulling in older repos
         // at its tail. An unseen repo older than every seen one in the list is such a slide-in.

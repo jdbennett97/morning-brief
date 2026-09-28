@@ -30,10 +30,10 @@ export default {
     const notes = [];
     if (seen.bootstrap) {
       notes.push(`bootstrap: ${models.length} models recorded as seen; only those listed in the last ${ctx.bootstrapHours} h are emitted`);
-      fresh = fresh.filter((m) => m.created >= recentCut);
+      fresh = fresh.filter((m) => m.created >= recentCut && m.created <= ctx.now.getTime() / 1000);
     } else if (fresh.length > MAX_NEW) {
       ctx.notice('warn', 'catalog_churn', `OpenRouter: ${fresh.length} new models at once (likely a catalog change); only those listed in the last ${ctx.bootstrapHours} h are emitted`);
-      fresh = fresh.filter((m) => m.created >= recentCut);
+      fresh = fresh.filter((m) => m.created >= recentCut && m.created <= ctx.now.getTime() / 1000);
     }
     for (const m of models) seen.add(m.id);
 

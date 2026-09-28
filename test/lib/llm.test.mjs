@@ -1,0 +1,92 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createLlm } from '../../engine/lib/llm.mjs';
+import { LLM } from '../../engine/config.mjs';
+
+const KEY = 'test-key-not-real';
+const ok = (text, extra = {}) => ({ status: 200, body: { candidates: [{ content: { parts: [{ text: 'thinking...', thought: true }, { text }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20, thoughtsTokenCount: 30 }, modelVersion: 'gemini-3.8-flash-001', ...extra } });
+const err = (status, error = {}) => ({ status, body: { error: { code: status, message: `error ${status}`, ...error } } });
+
+/** A fake fetch serving `responses` in order; records each request. */
+function fakeFetch(responses) {
+  const seen = [];
+  const f = async (url, init) => {
+    seen.push({ url, init, body: JSON.parse(init.body) });
+    const r = responses[Math.min(seen.length - 1, responses.length - 1)];
+    if (r instanceof Error) throw r;
+    return { status: r.status, json: async () => r.body };
+  };
+  f.seen = seen;
+  return f;
+}
+const req = { stage: 'test', role: 'judge', system: 'sys', user: 'hi', schema: { type: 'object' } };
+
+test('a call sends the key in a header, the schema and thinking level, and skips thought parts', async () => {
+  const fetch = fakeFetch([ok('{"a":1}')]);
+  const llm = createLlm({ apiKey: KEY, fetchImpl: fetch, sleep: async () => {} });
+  const r = await llm.call(req);
+  assert.deepEqual(r.json, { a: 1 });
+  const { url, init, body } = fetch.seen[0];
+  assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent');
+  assert.ok(!url.includes(KEY), 'the key is never in the URL');
+  assert.equal(init.headers['x-goog-api-key'], KEY);
+  assert.deepEqual(body.generationConfig.thinkingConfig, { thinkingLevel: LLM.thinking.judge });
+  assert.equal(body.generationConfig.responseMimeType, 'application/json');
+  assert.ok(!('temperature' in body.generationConfig), 'temperature stays at the default');
+  assert.deepEqual([r.entry.input_tokens, r.entry.output_tokens, r.entry.thinking_tokens, r.entry.model_version], [100, 20, 30, 'gemini-3.8-flash-001']);
+});
+
+test('503 "high demand" is retried with backoff; RetryInfo on a 429 sets the wait', async () => {
+  const waits = [];
+  const fetch = fakeFetch([err(503), err(429, { details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '7s' }] }), ok('{"a":2}')]);
+  const r = await createLlm({ apiKey: KEY, fetchImpl: fetch, sleep: async (ms) => waits.push(ms) }).call(req);
+  assert.equal(r.ok, true);
+  assert.equal(r.entry.attempts, 3);
+  assert.ok(waits[0] >= 4000 && waits[0] <= 6000, 'first backoff is 5 s ±20%');
+  assert.equal(waits[1], 7000);
+});
+
+test('a used-up daily quota fails at once with the quota name; 400 is never retried', async () => {
+  const quota = err(429, { details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', quotaValue: '20' }] }] });
+  const q = await createLlm({ apiKey: KEY, fetchImpl: fakeFetch([quota]), sleep: async () => {} }).call(req);
+  assert.match(q.error, /^quota_exhausted \(GenerateRequestsPerDayPerProjectPerModel-FreeTier: 20\)/);
+  assert.equal(q.entry.attempts, 1);
+  const bad = await createLlm({ apiKey: KEY, fetchImpl: fakeFetch([err(400, { message: 'API key not valid.' })]), sleep: async () => {} }).call(req);
+  assert.equal(bad.error, 'HTTP 400: API key not valid.');
+  assert.equal(bad.entry.attempts, 1);
+});
+
+test('MAX_TOKENS, other finish reasons and bad JSON are failures; a timeout is not retried', async () => {
+  const trunc = ok('{"a":'); trunc.body.candidates[0].finishReason = 'MAX_TOKENS';
+  assert.equal((await createLlm({ apiKey: KEY, fetchImpl: fakeFetch([trunc]) }).call(req)).error, 'max_tokens');
+  const safety = ok('{}'); safety.body.candidates[0].finishReason = 'SAFETY';
+  assert.equal((await createLlm({ apiKey: KEY, fetchImpl: fakeFetch([safety]) }).call(req)).error, 'finish_SAFETY');
+  assert.match((await createLlm({ apiKey: KEY, fetchImpl: fakeFetch([ok('not json')]) }).call(req)).error, /^bad_json/);
+  const timeout = Object.assign(new Error('t'), { name: 'TimeoutError' });
+  const t = await createLlm({ apiKey: KEY, fetchImpl: fakeFetch([timeout, ok('{}')]), sleep: async () => {} }).call(req);
+  assert.match(t.error, /^timeout/);
+  assert.equal(t.entry.attempts, 1);
+});
+
+test('no key, and the per-run call cap, fail without sending', async () => {
+  const fetch = fakeFetch([ok('{}')]);
+  assert.match((await createLlm({ apiKey: '', fetchImpl: fetch }).call(req)).error, /^no_api_key/);
+  const llm = createLlm({ apiKey: KEY, fetchImpl: fetch, conf: { ...LLM, maxCallsPerRun: 1 } });
+  await llm.call(req);
+  assert.match((await llm.call(req)).error, /^cap_calls/);
+  assert.equal(fetch.seen.length, 1);
+});
+
+test('recordings hold the prompt and response but never the key', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-'));
+  await createLlm({ apiKey: KEY, dir, fetchImpl: fakeFetch([ok('{"a":1}')]) }).call(req);
+  const files = fs.readdirSync(dir);
+  assert.deepEqual(files, ['01-test.json']);
+  const rec = fs.readFileSync(path.join(dir, files[0]), 'utf8');
+  assert.ok(!rec.includes(KEY));
+  assert.equal(JSON.parse(rec).user, 'hi');
+  fs.rmSync(dir, { recursive: true, force: true });
+});

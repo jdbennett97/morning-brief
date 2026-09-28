@@ -1,0 +1,37 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["stories"],
+  "properties": {
+    "stories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["story_id", "event_type", "release_class", "followup_status", "followup_kind", "followup_new_info",
+          "source_quality", "best_member_id", "importance_reason", "importance", "matched_interest", "topic",
+          "relevance_reason", "relevance"],
+        "properties": {
+          "story_id": { "type": "string" },
+          "event_type": { "type": "string", "enum": ["model_release", "research", "benchmark_eval", "product_launch",
+            "tool_or_repo", "safety_incident", "policy_regulation", "business_deal", "funding",
+            "infrastructure_chips", "people_org", "report_or_rumor", "opinion_analysis", "deal_gadget", "not_ai"] },
+          "release_class": { "type": "string", "enum": ["new_version", "major_open_weights", "notable_model",
+            "variant_or_relisting", "not_a_release"] },
+          "followup_status": { "type": "string", "enum": ["not_followup", "substantive_update", "repeat"] },
+          "followup_kind": { "type": "string", "enum": ["none", "new_artifact", "measurement", "official_action", "new_facts"] },
+          "followup_new_info": { "type": "string" },
+          "source_quality": { "type": "string", "enum": ["primary", "original_reporting", "analysis", "rehash",
+            "hot_take", "promotional"] },
+          "best_member_id": { "type": "string" },
+          "importance_reason": { "type": "string" },
+          "importance": { "type": "string", "enum": ["1", "2", "3", "4", "5"] },
+          "matched_interest": { "type": "string", "enum": ["{{interests}}"] },
+          "topic": { "type": "string" },
+          "relevance_reason": { "type": "string" },
+          "relevance": { "type": "string", "enum": ["1", "2", "3", "4", "5"] }
+        }
+      }
+    }
+  }
+}

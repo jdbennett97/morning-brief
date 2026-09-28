@@ -1,0 +1,117 @@
+// LLM calls through the Gemini API's generateContent (docs/DESIGN.md §7.4, confirmed by the M0a
+// preflight). One small interface, so a paid provider can be added as a second adapter later.
+//
+// - The key goes in the x-goog-api-key header, never in a URL, a log or a recording.
+// - JSON output is enforced with responseJsonSchema; thinkingLevel is always sent; temperature
+//   stays at Gemini's default (Google advises against lowering it for Gemini 3.x).
+// - 429/500/503/504 and network errors are retried with backoff (honoring RetryInfo). A used-up
+//   daily quota is not retried: it fails at once with the quota's name. Timeouts aren't retried
+//   either; the judge splits its chunk instead.
+// - Every call is logged ({stage, model, ms, tokens, attempts, finish, model_version, error}) and,
+//   with a `dir`, recorded as <dir>/NN-<stage>.json (prompt, schema, raw response) for inspection.
+// - Hard caps per run: calls and tokens. Hitting a cap fails the call without sending it.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { LLM } from '../config.mjs';
+
+const BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const RETRY_STATUS = new Set([429, 500, 503, 504]);
+const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** From a 429 body: the violated per-day quota ("GenerateRequestsPerDayPerProjectPerModel-FreeTier: 20"), else null. */
+function dailyQuota(json) {
+  for (const d of json?.error?.details ?? []) {
+    for (const v of d.violations ?? []) if (/PerDay/i.test(v.quotaId ?? '')) return `${v.quotaId}${v.quotaValue ? `: ${v.quotaValue}` : ''}`;
+  }
+  return null;
+}
+
+/** RetryInfo's retryDelay ("31s") in seconds, else null. */
+function retryDelayS(json) {
+  for (const d of json?.error?.details ?? []) {
+    const m = /^(\d+(?:\.\d+)?)s$/.exec(d.retryDelay ?? '');
+    if (m) return Number(m[1]);
+  }
+  return null;
+}
+
+export function createLlm({ apiKey, dir = null, conf = LLM, fetchImpl = fetch, sleep = defaultSleep } = {}) {
+  const log = [];
+  const totals = { calls: 0, input: 0, output: 0 };
+  let seq = 0;
+  if (dir) fs.mkdirSync(dir, { recursive: true });
+
+  /**
+   * One schema-enforced call. Returns { ok, json, error, entry } and never throws.
+   * role: 'judge' | 'bulk' picks the default model, thinking level and timeout.
+   */
+  async function call({ stage, role = 'bulk', model = conf.models[role], system, user, schema, thinkingLevel = conf.thinking[role], maxOutputTokens = 32_768, timeoutMs = conf.timeoutMs[role] }) {
+    const entry = { stage, model, ms: 0, attempts: 0, input_tokens: 0, output_tokens: 0, thinking_tokens: 0, finish: null, model_version: null, error: null, cost_usd: 0, paid_cost_usd: null };
+    log.push(entry);
+    const fail = (error) => { entry.error = error; return { ok: false, json: null, error, entry }; };
+    if (!apiKey) return fail('no_api_key: set GEMINI_API_KEY in .env');
+    if (totals.calls >= conf.maxCallsPerRun) return fail(`cap_calls (${conf.maxCallsPerRun} per run)`);
+    if (totals.input >= conf.maxTokensPerRun.input || totals.output >= conf.maxTokensPerRun.output) return fail('cap_tokens');
+    totals.calls++;
+
+    const generationConfig = { responseMimeType: 'application/json', responseJsonSchema: schema, thinkingConfig: { thinkingLevel }, maxOutputTokens };
+    const body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig };
+    const t0 = Date.now();
+    let json = null;
+    let error = null;
+    for (let attempt = 1; ; attempt++) {
+      entry.attempts = attempt;
+      let status = null;
+      error = null;
+      try {
+        const res = await fetchImpl(`${BASE}/models/${model}:generateContent`, {
+          method: 'POST', headers: { 'x-goog-api-key': apiKey, 'content-type': 'application/json' },
+          body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
+        });
+        status = res.status;
+        json = await res.json().catch(() => ({}));
+        if (status === 200) break;
+        error = `HTTP ${status}: ${String(json?.error?.message ?? '').slice(0, 200)}`;
+      } catch (e) {
+        error = e.name === 'TimeoutError' ? `timeout after ${timeoutMs / 1000} s` : `network: ${e.message}`;
+      }
+      const quota = status === 429 ? dailyQuota(json) : null;
+      if (quota) { error = `quota_exhausted (${quota}); daily quotas reset at midnight Pacific`; break; }
+      const retryable = RETRY_STATUS.has(status) || (status === null && !error.startsWith('timeout'));
+      if (!retryable || attempt > conf.backoffS.length) break;
+      const hinted = status === 429 ? retryDelayS(json) : null;
+      const waitS = hinted != null ? Math.min(hinted, conf.maxRetryAfterS) : conf.backoffS[attempt - 1] * (0.8 + Math.random() * 0.4);
+      await sleep(waitS * 1000);
+    }
+    entry.ms = Date.now() - t0;
+
+    const usage = json?.usageMetadata ?? {};
+    entry.input_tokens = usage.promptTokenCount ?? 0;
+    entry.output_tokens = usage.candidatesTokenCount ?? 0;
+    entry.thinking_tokens = usage.thoughtsTokenCount ?? 0;
+    entry.model_version = json?.modelVersion ?? null;
+    totals.input += entry.input_tokens;
+    totals.output += entry.output_tokens + entry.thinking_tokens;
+    const price = conf.paidPrices?.[model];
+    if (price) entry.paid_cost_usd = Number(((entry.input_tokens * price[0] + (entry.output_tokens + entry.thinking_tokens) * price[1]) / 1e6).toFixed(5));
+    if (dir) {
+      const file = path.join(dir, `${String(++seq).padStart(2, '0')}-${stage}.json`);
+      fs.writeFileSync(file, JSON.stringify({ model, generationConfig, system, user, response: json, entry }, null, 1));
+    }
+    if (error) return fail(error);
+
+    const cand = json?.candidates?.[0];
+    entry.finish = cand?.finishReason ?? json?.promptFeedback?.blockReason ?? null;
+    if (entry.finish === 'MAX_TOKENS') return fail('max_tokens');
+    if (entry.finish !== 'STOP') return fail(`finish_${entry.finish ?? 'missing'}`);
+    const text = (cand.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join('');
+    try {
+      return { ok: true, json: JSON.parse(text), error: null, entry };
+    } catch (e) {
+      return fail(`bad_json: ${e.message}`);
+    }
+  }
+
+  return { call, log, totals };
+}

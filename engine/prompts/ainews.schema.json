@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["events"],
+  "properties": {
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "summary", "links", "prominence"],
+        "properties": {
+          "title": { "type": "string" },
+          "summary": { "type": "string" },
+          "links": { "type": "array", "items": { "type": "integer" } },
+          "prominence": { "type": "string", "enum": ["lead", "featured", "mentioned"] }
+        }
+      }
+    }
+  }
+}

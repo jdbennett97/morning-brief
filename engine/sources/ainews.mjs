@@ -2,23 +2,34 @@
 // Twitter, Reddit and Discord treated as big. The feed also carries podcasts and essays; only
 // "[AINews]" issues inside the window count, at most conf.maxIssues.
 //
-// M0b emits each issue as one item. Turning an issue into its separate events needs an LLM
-// (the format changes every issue) and lands in M0c; `extra.links` holds every link in the
-// issue so that step can keep only links that really appear in it. The issue's links are NOT
-// aliases: an issue covers many events and must not merge them into one unit.
+// Each issue is emitted as one item; the extract stage (M0c) turns it into separate events with
+// an LLM, since the format changes every issue. `extra.links` holds every link in the issue and
+// `extra.text` the issue as text, each link marked [n] (its position in `links`), so that step
+// can name links by number and only links that really appear in the issue are kept. The
+// issue's links are NOT aliases: an issue covers many events and must not merge them into one unit.
 
 import { parseFeed } from '../lib/feed.mjs';
-import { decodeEntities, stripHtml, truncate } from '../lib/text.mjs';
+import { decodeEntities, htmlToText, stripHtml, truncate } from '../lib/text.mjs';
 
 const ISSUE = /^\[AINews\]/;
+const SKIP = /latent\.space\/(subscribe|p\/[^/]+\/comments)|substack\.com\/(redirect|app-link)/;
 
 function links(html) {
   const out = new Set();
   for (const m of String(html ?? '').matchAll(/href="([^"]+)"/gi)) {
     const u = decodeEntities(m[1]);
-    if (/^https?:\/\//.test(u) && !/latent\.space\/(subscribe|p\/[^/]+\/comments)|substack\.com\/(redirect|app-link)/.test(u)) out.add(u);
+    if (/^https?:\/\//.test(u) && !SKIP.test(u)) out.add(u);
   }
   return [...out];
+}
+
+/** The issue as text, each kept link marked " [n]" after its anchor text. */
+export function issueText(html, linkList) {
+  const index = new Map(linkList.map((u, i) => [u, i + 1]));
+  return htmlToText(String(html ?? '').replace(/<a\s[^>]*?href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (m, href, inner) => {
+    const n = index.get(decodeEntities(href));
+    return n ? `${inner} [${n}]` : inner;
+  }));
 }
 
 export default {
@@ -29,7 +40,7 @@ export default {
     const entries = parseFeed(res.body);
     const issues = entries.filter((e) => ISSUE.test(e.title ?? '') && e.link);
     const recent = issues
-      .filter((e) => new Date(e.published) >= ctx.since)
+      .filter((e) => new Date(e.published) >= ctx.since && new Date(e.published) <= ctx.now)
       .sort((a, b) => new Date(b.published) - new Date(a.published))
       .slice(0, ctx.conf.maxIssues);
     const items = recent.map((e) => {
@@ -43,7 +54,10 @@ export default {
         snippet: truncate(stripHtml(e.summary ?? html), 400),
         published_at: e.published,
         engagement: {},
-        extra: { needs_extraction: true, chars: html.length, links: all, x_links: all.filter((u) => /^https?:\/\/(x|twitter)\.com\//.test(u)).length },
+        extra: {
+          needs_extraction: true, chars: html.length, links: all, x_links: all.filter((u) => /^https?:\/\/(x|twitter)\.com\//.test(u)).length,
+          text: truncate(issueText(html, all), ctx.conf.maxIssueChars),
+        },
       };
     });
     const newest = issues.map((e) => new Date(e.published)).filter((d) => !Number.isNaN(d.getTime())).sort((a, b) => b - a)[0];

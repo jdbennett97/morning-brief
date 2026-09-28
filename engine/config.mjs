@@ -79,7 +79,7 @@ export const STREAMS = {
   hn: { family: 'community', minPoints: 25, expected: { min: 20, max: 500 }, maxStalenessDays: 1 },
   reddit: { family: 'community', subreddit: 'LocalLLaMA', expected: { min: 10, max: 100 }, maxStalenessDays: 2 },
   techmeme: { family: 'coverage', expected: { min: 5, max: 400 } },
-  ainews: { family: 'social', maxIssues: 2, expected: { min: 1, max: 50 }, maxStalenessDays: 4 },
+  ainews: { family: 'social', maxIssues: 2, maxIssueChars: 60_000, expected: { min: 1, max: 50 }, maxStalenessDays: 4 },
   hf_papers: { family: 'research', minUpvotes: 15, max: 15, expected: { min: 5, max: 200, weekendMin: 0 } },
   alphaxiv: { family: 'research', pageSize: 20, expected: { min: 5, max: 40 } },
   openrouter: { family: 'official', expected: { min: 100, max: 3000 }, maxStalenessDays: 7 },
@@ -90,3 +90,49 @@ export const STREAMS = {
 // Bootstrap: on the first run of a diff source (no seen-set yet), only emit entries whose own
 // timestamp is trustworthy and within this many hours; everything else just fills the seen-set.
 export const BOOTSTRAP_HOURS = 48;
+
+// ---- M0c: the LLM stages ------------------------------------------------------------------
+
+// Models (§7.4, decision D1: the Gemini API free tier). `judge` scores stories; `bulk` extracts
+// AINews events, groups units and writes cards, and is the judge's backup.
+export const LLM = {
+  models: { judge: 'gemini-3.8-flash', bulk: 'gemini-3.5-flash-lite' },
+  thinking: { judge: 'low', bulk: 'low' }, // always sent explicitly; the judge's level is measured in M0c
+  timeoutMs: { judge: 240_000, bulk: 150_000 },
+  maxCallsPerRun: 30,
+  maxTokensPerRun: { input: 250_000, output: 80_000 },
+  backoffS: [5, 15, 45], // 4 attempts on 429/500/503/504 or a network error, ±20% jitter
+  maxRetryAfterS: 60,
+  // Paid prices per million tokens [in, out], to show what a run would cost after an upgrade; the free tier is $0.
+  paidPrices: { 'gemini-3.8-flash': [0.75, 3.75] },
+};
+
+export const PROFILE_PATH = 'interests.md'; // Strong / Some / Avoid / Tone lines (§5.2)
+
+// AINews extraction (§3.2 step 1): one issue -> at most this many events.
+export const AINEWS = { maxEvents: 25 };
+
+// Group and screen (§3.3).
+export const GROUP = { maxStoryUnits: 40, keepRate: [0.4, 0.9], retryMissingShare: 0.15, recentDays: 14 };
+
+// Popularity evidence (§3.4): v1 thresholds fitted to 9/24; refit after 14 days of logs.
+export const POPULARITY = {
+  hn_points: { strong: 150, very: 400 },
+  reddit_rank: { strong: 5 }, // rank <= 5; never very strong (the feed has no scores)
+  techmeme_outlets: { strong: 10, very: 15 }, // homepage "More" count; river-only stories are just present
+  hf_upvotes: { strong: 75, very: 150 },
+  alphaxiv_likes: { strong: 40, very: 100 },
+  // AINews: a lead or featured event is strong, never very strong
+};
+
+// Judge (§3.5): chunks judged in parallel; members shown per story.
+export const JUDGE = { chunks: 2, maxMembers: 5, snippetChars: 300 };
+
+// Select (§3.6).
+export const SELECT = { cardBudget: 8, laneMax: 2, bigNoticeOver: 4 };
+
+// Cards (§3.7): article text read per card, and how many other member URLs to try.
+export const CARDS = { articleChars: 6000, fallbackUrls: 2 };
+
+// Story memory (§3.9).
+export const MEMORY = { keepDays: 60, listedDays: 3 };

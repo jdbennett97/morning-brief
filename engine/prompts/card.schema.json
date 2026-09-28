@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "why_it_matters", "display_headline", "supports_headline", "drop"],
+  "properties": {
+    "summary": { "type": "string" },
+    "why_it_matters": { "type": "string" },
+    "display_headline": { "type": "string" },
+    "supports_headline": { "type": "boolean" },
+    "drop": { "type": "boolean" }
+  }
+}

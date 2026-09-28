@@ -170,7 +170,7 @@ export function normalize(inputItems, conf = STREAMS.hf_papers) {
 
 export default {
   name: 'normalize',
-  async run(ctx, { fetch }) {
-    return normalize(fetch.items);
+  async run(ctx, { fetch, extract }) {
+    return normalize((extract ?? fetch).items); // AINews issues become events when the extract stage ran
   },
 };

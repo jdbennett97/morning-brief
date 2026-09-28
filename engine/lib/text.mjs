@@ -40,6 +40,19 @@ export function stripHtml(html) {
     .replace(/<[^>]+>/g, ' '));
 }
 
+/** HTML to plain text that keeps line breaks at block ends and marks headings and list items. */
+export function htmlToText(html) {
+  return decodeEntities(String(html ?? '')
+    .replace(/<(script|style|noscript|svg)\b[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<h[1-6][^>]*>/gi, '\n\n## ')
+    .replace(/<li[^>]*>/gi, '\n- ')
+    .replace(/<\/(p|div|li|h[1-6]|blockquote|tr|ul|ol|section|article)>|<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, ' '))
+    .split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).join('\n')
+    .replace(/\n{3,}/g, '\n\n').trim();
+}
+
 /** Cut at a word boundary, adding an ellipsis when shortened. */
 export function truncate(s, max) {
   if (!s || s.length <= max) return s ?? null;

@@ -236,7 +236,7 @@ export default {
       const seen = ctx.seen(`lab:${feed.id}`);
       let fresh = entries.filter((e) => !seen.has(e.key));
       if (seen.bootstrap) {
-        fresh = fresh.filter((e) => e.date && new Date(e.date).getTime() >= recentCut);
+        fresh = fresh.filter((e) => e.date && new Date(e.date).getTime() >= recentCut && new Date(e.date) <= ctx.now);
       } else {
         const edited = fresh.filter((e) => ownDate(e)?.getTime() < editCut);
         if (edited.length) notes.push(`${feed.id}: ${edited.length} old entries changed text; recorded, not emitted`);

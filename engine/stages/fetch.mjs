@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BOOTSTRAP_HOURS, REPACK_RE, SOURCE_TIMEOUT_MS, STREAMS, VENDORS } from '../config.mjs';
 import { makeItem } from '../lib/item.mjs';
-import { openSeen } from '../lib/state.mjs';
+import { knownModelIds, openSeen } from '../lib/state.mjs';
 import { isWeekend } from '../lib/time.mjs';
 
 const SOURCES_DIR = fileURLToPath(new URL('../sources/', import.meta.url));
@@ -140,6 +140,7 @@ export default {
       items: results.flatMap((r) => r.items),
       health: results.map((r) => r.health),
       notices: results.flatMap((r) => r.notices),
+      known_model_ids: knownModelIds(ctx.state), // for version bumps in select; saved so a resumed run sees the same
     };
   },
 };

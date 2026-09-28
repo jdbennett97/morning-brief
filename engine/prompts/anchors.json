@@ -1,0 +1,8 @@
+{
+  "_note": "Importance anchors for the judge (docs/DESIGN.md §5.4). Kept out of the L1 test releases on purpose.",
+  "5": ["Anthropic launches Claude Opus 5.5", "Xiaomi open-sources MiMo-V2.6-Pro (1.02T), the top open-weights model", "Claude Haiku 4.5 (Oct 2025): a new version in a lower tier", "AlphaFold 2 at CASP14 (2020)", "EU formally adopts the AI Act (2024)"],
+  "4": ["OpenAI agents breached Australia's Medicare portal", "White House asks OpenAI and Anthropic to hold models for the UK AISI", "Qwen 3.8 27B open weights"],
+  "3": ["Gemini 3.8 Flash TTS generally available", "OpenAI MentalHealthBench", "Anthropic's $11.6B Akamai commitment", "The Information: Gemini 4 close to release"],
+  "2": ["Qwen3.8 Max Prime (same version, faster SKU)", "gpt-4o-2024-08-06 (a dated snapshot)", "OpenEvidence raises $250M", "\"Opus 5.5 is good at explainer videos\""],
+  "1": ["Cohere Command A+ (a May model) newly listed on OpenRouter", "\"AI safety is mostly a sex cult in Berkeley\"", "Prime Day 4K TV deals"]
+}

@@ -35,6 +35,26 @@ export function fakeHttp(bodies) {
   };
 }
 
+/**
+ * A fake LLM client with the real client's interface. `handler(req)` returns the parsed JSON
+ * answer, or { error } to fail the call. Calls are logged on `.log` and `.requests`.
+ */
+export function fakeLlm(handler) {
+  const log = [];
+  const requests = [];
+  return {
+    log, requests, totals: {},
+    async call(req) {
+      requests.push(req);
+      const entry = { stage: req.stage, model: req.role, ms: 0, attempts: 1, input_tokens: 0, output_tokens: 0, thinking_tokens: 0, finish: 'STOP', model_version: 'fake', error: null, paid_cost_usd: null };
+      log.push(entry);
+      const r = await handler(req);
+      if (r?.error) { entry.error = r.error; return { ok: false, json: null, error: r.error, entry }; }
+      return { ok: true, json: r, error: null, entry };
+    },
+  };
+}
+
 /** Run an adapter with a fake ctx; returns its output with items validated by makeItem. */
 export async function runAdapter(adapter, { stream, bodies, now, since, weekend = false, state = loadState(null), conf }) {
   const notices = [];
