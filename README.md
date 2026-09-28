@@ -4,7 +4,7 @@ A private, once-a-day AI news brief. It follows topics and their popularity acro
 
 The full design is in [docs/DESIGN.md](docs/DESIGN.md). It's built milestone by milestone, and each step has its own pass/fail gate.
 
-**Status: M0a**, the source probe and recorder. The old engine keeps sending the daily email until the M1 cutover.
+**Status: M0a done** (source probe passes from GitHub, recording daily; Gemini preflight passes). Next: M0b, fetching and normalizing the sources with no AI calls. The old engine keeps sending the daily email until the M1 cutover.
 
 ## Run locally (Node 22+)
 

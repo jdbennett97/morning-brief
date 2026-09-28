@@ -25,10 +25,20 @@ const SCHEMA = {
 };
 const headers = { 'x-goog-api-key': KEY, 'content-type': 'application/json' }; // key in a header, never in a URL
 
+// Google's troubleshooting guide: 429, 500, 503 and 504 are transient; retry with exponential backoff.
+const RETRY_STATUS = new Set([429, 500, 503, 504]);
+const BACKOFF_S = [5, 15, 45];
+
 async function post(path, body) {
   const t0 = Date.now();
-  const res = await fetch(`${BASE}/${path}`, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) });
-  return { res, json: await res.json().catch(() => ({})), ms: Date.now() - t0 };
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(`${BASE}/${path}`, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(180_000) });
+    const json = await res.json().catch(() => ({}));
+    if (!RETRY_STATUS.has(res.status) || attempt === BACKOFF_S.length) return { res, json, ms: Date.now() - t0, attempts: attempt + 1 };
+    const wait = BACKOFF_S[attempt] * (0.8 + Math.random() * 0.4);
+    console.log(`      (HTTP ${res.status} from ${path.split(':')[0]}; retrying in ${Math.round(wait)} s)`);
+    await new Promise((r) => setTimeout(r, wait * 1000));
+  }
 }
 
 // Same request with and without the thinking setting, in case a model rejects it.
@@ -45,7 +55,10 @@ const SHAPES = {
       response_format: { type: 'text', mime_type: 'application/json', schema: SCHEMA },
       ...(thinking && { generation_config: { thinking_level: 'low' } }),
     })),
-    text: (j) => j.output_text ?? (j.outputs || []).filter((o) => typeof o.text === 'string').map((o) => o.text).join(''),
+    // REST response: steps[] of typed steps; the answer is steps[type=model_output].content[type=text].text
+    text: (j) => (j.steps || []).filter((s) => s.type === 'model_output')
+      .flatMap((s) => s.content || []).filter((c) => c.type === 'text').map((c) => c.text).join(''),
+    done: (j) => j.status, // completed | incomplete | failed | ...
     usage: (j) => j.usage,
   },
   generateContent: {
@@ -57,6 +70,7 @@ const SHAPES = {
       },
     })),
     text: (j) => (j.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join(''),
+    done: (j) => j.candidates?.[0]?.finishReason, // STOP | MAX_TOKENS | SAFETY | ...
     usage: (j) => j.usageMetadata,
   },
 };
@@ -86,18 +100,19 @@ async function main() {
       const label = `${model} / ${shape}`;
       if (!r.res.ok) {
         const quota = r.res.status === 429 ? ` quota: ${JSON.stringify(r.json.error?.details ?? []).slice(0, 300)}` : '';
-        console.log(`FAIL  ${label}: HTTP ${r.res.status} ${r.json.error?.message ?? ''}${quota}`);
+        console.log(`FAIL  ${label}: HTTP ${r.res.status} after ${r.attempts} attempt(s): ${r.json.error?.message ?? ''}${quota}`);
         continue;
       }
       const text = s.text(r.json);
       let parsed = null;
       try { parsed = JSON.parse(text); } catch { /* reported below */ }
-      const valid = parsed && typeof parsed.reason === 'string' && ['1', '2', '3', '4', '5'].includes(parsed.score);
+      const finished = ['completed', 'STOP'].includes(s.done(r.json));
+      const valid = finished && parsed && typeof parsed.reason === 'string' && ['1', '2', '3', '4', '5'].includes(parsed.score);
       results[`${model}/${shape}`] = valid;
-      console.log(`${valid ? 'ok   ' : 'FAIL '} ${label}: ${r.ms} ms; ${r.note}`);
+      console.log(`${valid ? 'ok   ' : 'FAIL '} ${label}: ${r.ms} ms over ${r.attempts} attempt(s); finish=${s.done(r.json)}; ${r.note}`);
       console.log(`      output: ${valid ? JSON.stringify(parsed) : `invalid: ${String(text).slice(0, 200)}`}`);
-      console.log(`      response keys: ${Object.keys(r.json).join(', ')}`);
-      console.log(`      usage: ${JSON.stringify(s.usage(r.json) ?? null)}`);
+      if (!valid) console.log(`      response keys: ${Object.keys(r.json).join(', ')}; raw: ${JSON.stringify(r.json).slice(0, 400)}`);
+      console.log(`      usage: ${JSON.stringify(s.usage(r.json) ?? null).slice(0, 300)}`);
     }
   }
 
