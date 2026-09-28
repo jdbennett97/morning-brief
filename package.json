@@ -6,7 +6,13 @@
     "node": ">=22"
   },
   "scripts": {
+    "brief": "node engine/run.mjs",
+    "test": "node --test \"test/**/*.test.mjs\"",
     "probe": "node tools/probe.mjs",
     "preflight": "node tools/preflight.mjs"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.11.1",
+    "node-html-parser": "^9.0.4"
   }
 }

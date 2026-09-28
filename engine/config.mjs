@@ -1,0 +1,85 @@
+// Every tunable in one place (docs/DESIGN.md §7.1). Values come from the design and the
+// M0a probe; change them here, not in the adapters.
+
+export const TZ = 'America/Los_Angeles'; // edition dates are local Pacific dates (§7.2)
+export const UA = 'morning-brief/0.2 (personal AI news digest)';
+
+// Fetch window: max(36 h, time since the last published edition + 2 h), capped at 72 h (§3.1).
+export const WINDOW = { minHours: 36, catchUpHours: 2, maxHours: 72 };
+
+export const HTTP = {
+  timeoutMs: 15_000,
+  retries: 1, // one retry on network errors, 429 and 5xx
+  perHost: 2, // concurrent requests per host
+  maxRequests: 150, // per run; the design's ~70 plus README/title lookups and headroom
+  pacedHosts: { 'www.reddit.com': 1200, 'news.google.com': 1200 }, // min ms between requests
+};
+export const SOURCE_TIMEOUT_MS = 60_000;
+
+// Model repos that are re-packagings, not releases (§4).
+export const REPACK_RE = /gguf|mlx|awq|gptq|fp8|nvfp4|int4|exl2|uncensored|abliterat/i;
+
+// Vendors: which HF orgs, OpenRouter prefixes and domains belong to whom, and which count as
+// top labs for the release rule (decision D2, default = the wider list).
+export const VENDORS = {
+  openai: { tier1: true, hf: ['openai'], openrouter: ['openai'], domains: ['openai.com'] },
+  anthropic: { tier1: true, hf: [], openrouter: ['anthropic'], domains: ['anthropic.com', 'claude.com', 'claude.ai'] },
+  google: { tier1: true, hf: ['google'], openrouter: ['google'], domains: ['google.com', 'deepmind.google', 'blog.google', 'ai.google.dev', 'research.google'] },
+  meta: { tier1: true, hf: ['facebook', 'meta-llama'], openrouter: ['meta-llama', 'meta'], domains: ['meta.com', 'ai.meta.com', 'research.meta.ai', 'about.fb.com', 'llama.com'] },
+  xai: { tier1: true, hf: ['xai-org'], openrouter: ['x-ai'], domains: ['x.ai'] },
+  qwen: { tier1: true, hf: ['Qwen'], openrouter: ['qwen'], domains: ['qwen.ai', 'qwenlm.github.io', 'alibabacloud.com'] },
+  deepseek: { tier1: true, hf: ['deepseek-ai'], openrouter: ['deepseek'], domains: ['deepseek.com'] },
+  moonshot: { tier1: true, hf: ['moonshotai'], openrouter: ['moonshotai'], domains: ['moonshot.ai', 'kimi.ai', 'kimi.com'] },
+  zhipu: { tier1: true, hf: ['zai-org'], openrouter: ['z-ai'], domains: ['z.ai', 'zhipuai.cn', 'bigmodel.cn'] },
+  minimax: { tier1: true, hf: ['MiniMaxAI'], openrouter: ['minimax'], domains: ['minimax.io', 'minimaxi.com'] },
+  xiaomi: { tier1: true, hf: ['XiaomiMiMo'], openrouter: ['xiaomi'], domains: ['mi.com', 'xiaomi.com', 'xiaomimimo.github.io'] },
+  mistral: { tier1: true, hf: ['mistralai'], openrouter: ['mistralai'], domains: ['mistral.ai'] },
+  microsoft: { tier1: false, hf: ['microsoft'], openrouter: ['microsoft'], domains: ['microsoft.com', 'microsoft.ai'] },
+  nvidia: { tier1: false, hf: ['nvidia'], openrouter: ['nvidia'], domains: ['nvidia.com'] },
+  apple: { tier1: false, hf: ['apple'], openrouter: [], domains: ['apple.com'] },
+  cohere: { tier1: false, hf: ['CohereLabs'], openrouter: ['cohere'], domains: ['cohere.com'] },
+  ai2: { tier1: false, hf: ['allenai'], openrouter: ['allenai'], domains: ['allenai.org'] },
+  amazon: { tier1: false, hf: ['amazon'], openrouter: ['amazon'], domains: ['amazon.science', 'aboutamazon.com', 'aws.amazon.com'] },
+  tencent: { tier1: false, hf: ['tencent'], openrouter: ['tencent'], domains: ['tencent.com'] },
+  baidu: { tier1: false, hf: ['baidu'], openrouter: ['baidu'], domains: ['baidu.com'] },
+  bytedance: { tier1: false, hf: ['ByteDance-Seed'], openrouter: ['bytedance', 'bytedance-seed'], domains: ['bytedance.com'] },
+  stepfun: { tier1: false, hf: ['stepfun-ai'], openrouter: ['stepfun-ai', 'stepfun'], domains: ['stepfun.com'] },
+  ibm: { tier1: false, hf: ['ibm-granite'], openrouter: ['ibm-granite'], domains: ['ibm.com'] },
+  liquid: { tier1: false, hf: ['LiquidAI'], openrouter: ['liquid'], domains: ['liquid.ai'] },
+  inclusionai: { tier1: false, hf: ['inclusionAI'], openrouter: ['inclusionai'], domains: [] },
+  huggingface: { tier1: false, hf: ['HuggingFaceTB'], openrouter: [], domains: ['huggingface.co'] },
+  bfl: { tier1: false, hf: ['black-forest-labs'], openrouter: ['black-forest-labs'], domains: ['bfl.ai'] },
+};
+
+// Lab Watch lite (§4 stream 8). `id` doubles as the recording label (`lab_<id>`), matching the probe.
+// maxStalenessDays: how long without a new entry before a "stale feed" notice, from each feed's cadence.
+export const LAB_WATCH = [
+  { id: 'openai_changelog', vendor: 'openai', type: 'markdown', parse: 'md-headings', levels: [3], url: 'https://developers.openai.com/api/docs/changelog.md', maxStalenessDays: 21 },
+  { id: 'claude_release_notes', vendor: 'anthropic', type: 'markdown', parse: 'md-headings', levels: [3], url: 'https://platform.claude.com/docs/en/release-notes/overview.md', maxStalenessDays: 21 },
+  { id: 'gemini_changelog', vendor: 'google', type: 'markdown', parse: 'md-headings', levels: [2], url: 'https://ai.google.dev/gemini-api/docs/changelog.md.txt', maxStalenessDays: 21 },
+  { id: 'xai_release_notes', vendor: 'xai', type: 'markdown', parse: 'md-headings', levels: [3], url: 'https://docs.x.ai/developers/release-notes.md', maxStalenessDays: 45 },
+  { id: 'zai_release_notes', vendor: 'zhipu', type: 'markdown', parse: 'zai-updates', url: 'https://docs.z.ai/release-notes/new-released.md', maxStalenessDays: 60 },
+  { id: 'deepseek_updates', vendor: 'deepseek', type: 'html', parse: 'deepseek-dates', url: 'https://api-docs.deepseek.com/updates/', maxStalenessDays: 60 },
+  { id: 'openai_news_rss', vendor: 'openai', type: 'rss', url: 'https://openai.com/news/rss.xml', maxStalenessDays: 7 },
+  { id: 'deepmind_rss', vendor: 'google', type: 'rss', url: 'https://deepmind.google/blog/rss.xml', maxStalenessDays: 21 },
+  { id: 'google_research_rss', vendor: 'google', type: 'rss', url: 'https://research.google/blog/rss/', maxStalenessDays: 21 },
+  { id: 'anthropic_sitemap', vendor: 'anthropic', type: 'sitemap', url: 'https://www.anthropic.com/sitemap.xml', skip: /\/(careers|legal|jobs|events)(\/|$)/, maxStalenessDays: 14 },
+];
+
+// Streams in fetch order. `expected` is the sanity range for entries *parsed* from the source
+// (before filtering or diffing); `weekendMin` applies on Saturday and Sunday (edition date, TZ).
+export const STREAMS = {
+  hn: { family: 'community', minPoints: 25, expected: { min: 20, max: 500 }, maxStalenessDays: 1 },
+  reddit: { family: 'community', subreddit: 'LocalLLaMA', expected: { min: 10, max: 100 }, maxStalenessDays: 2 },
+  techmeme: { family: 'coverage', expected: { min: 5, max: 400 } },
+  ainews: { family: 'social', maxIssues: 2, expected: { min: 1, max: 50 }, maxStalenessDays: 4 },
+  hf_papers: { family: 'research', minUpvotes: 15, max: 15, expected: { min: 5, max: 200, weekendMin: 0 } },
+  alphaxiv: { family: 'research', pageSize: 20, expected: { min: 5, max: 40 } },
+  openrouter: { family: 'official', expected: { min: 100, max: 3000 }, maxStalenessDays: 7 },
+  hf_orgs: { family: 'official', limit: 100, expected: { min: 100, max: 5000 } },
+  labwatch: { family: 'official', feeds: LAB_WATCH, maxNewPerFeed: 5, expected: { min: 10, max: 5000 } },
+};
+
+// Bootstrap: on the first run of a diff source (no seen-set yet), only emit entries whose own
+// timestamp is trustworthy and within this many hours; everything else just fills the seen-set.
+export const BOOTSTRAP_HOURS = 48;
