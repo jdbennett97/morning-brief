@@ -1,8 +1,9 @@
 // Techmeme (docs/DESIGN.md §4 stream 2, coverage family).
 //
-// Homepage: stories in "Top News", "More News" and "Earlier Picks", each starting at a permalink
-// anchor <A NAME="a260925p10">. A story has a lead headline (A.ourh), and compact link lists
-// ("More:", "Forums:", "X:", ...). The "More:" outlets are the press-breadth signal.
+// Homepage: items in "Top News", "More News" and "Earlier Picks", each in <DIV CLASS="itc2"
+// ID="260925p10">. An item has a headline (A.ourh) and compact link lists ("More:", "Forums:",
+// "X:", ...). The number of "More:" links is the press-breadth signal. Every item is its own
+// story; related items in a Top News cluster keep the lead's id in extra.lead.
 // River: every headline of the last few days, with US Eastern timestamps, so stories that
 // have left the homepage still count as present (without an outlet count).
 // Sponsor Posts, Newest (duplicates), podcasts and events are skipped.
@@ -13,7 +14,6 @@ import { monthNumber, zonedTimeToUtc } from '../lib/time.mjs';
 const TZ = 'America/New_York';
 const STORY_SECTIONS = new Set(['Top News', 'More News', 'Earlier Picks']);
 
-const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return null; } };
 const hrefs = (html) => [...html.matchAll(/<A\s+[^>]*HREF="([^"]+)"/gi)].map((m) => decodeEntities(m[1]));
 const citeText = (html) => stripHtml((/<CITE>([\s\S]*?)<\/CITE>/i.exec(html) ?? [])[1] ?? '').replace(/\s*:\s*$/, '');
 
@@ -32,39 +32,31 @@ function sections(html) {
 export function parseHomepage(html) {
   const stories = [];
   for (const sec of sections(html).filter((s) => STORY_SECTIONS.has(s.title))) {
-    const parts = sec.html.split(/<A NAME="a(\d{6}p\d+)"><\/A>/i); // [pre, pml1, body1, pml2, body2, ...]
-    let pending = []; // a story can open with several anchors in a row (merged permalinks)
-    for (let i = 1; i < parts.length; i += 2) {
-      const body = parts[i + 1];
-      pending.push(parts[i]);
-      const heads = [...body.matchAll(/<A CLASS="[^"]*\bourh\b[^"]*" HREF="([^"]+)">([\s\S]*?)<\/A>/gi)];
-      if (!heads.length) {
-        if (!body.trim()) continue; // empty segment between consecutive anchors
-        pending = [];
-        continue;
+    // Top News groups items into clusters (<DIV CLASS="clus">: a lead item, then related items).
+    // Each item has its own id, headline and link lists. The permalink anchors are not reliable
+    // markers: Techmeme sometimes puts a cluster's anchors together at the top, in another order.
+    for (const [ci, chunk] of sec.html.split(/<DIV CLASS="clus">/i).entries()) {
+      const parts = chunk.split(/<DIV CLASS="itc2" ID="(\d{6}p\d+)">/i); // [pre, pml1, body1, pml2, body2, ...]
+      let lead = null;
+      for (let i = 1; i < parts.length; i += 2) {
+        const [pml, body] = [parts[i], parts[i + 1]];
+        const head = /<A CLASS="[^"]*\bourh\b[^"]*" HREF="([^"]+)">([\s\S]*?)<\/A>/i.exec(body);
+        if (!head) continue;
+        const cluster = ci > 0 ? ci : null; // chunk 0 is whatever comes before the first cluster
+        if (cluster) lead ??= pml;
+        const lists = {};
+        for (const m of body.matchAll(/<SPAN CLASS="drhed">([^<:]+):<\/SPAN>(?:&nbsp;|\s)*<span class="bls">([\s\S]*?)<\/span>/gi)) {
+          (lists[m[1].trim()] ??= []).push(...hrefs(m[2]));
+        }
+        const dek = /<\/A>\s*<\/STRONG>(?:&nbsp;|\s)*&mdash;(?:&nbsp;|\s)*([\s\S]*?)<\/DIV>/i.exec(body.slice(head.index));
+        stories.push({
+          pml, section: sec.title, url: decodeEntities(head[1]), title: stripHtml(head[2]), cite: citeText(body),
+          snippet: dek ? truncate(stripHtml(dek[1]), 400) : null,
+          cluster, lead: cluster && lead !== pml ? lead : null,
+          more: [...new Set(lists.More ?? [])], forums: [...new Set(lists.Forums ?? [])], xPosts: [...new Set(lists.X ?? [])],
+          socials: Object.fromEntries(Object.entries(lists).filter(([k]) => !['More', 'Forums', 'X'].includes(k)).map(([k, v]) => [k, v.length])),
+        });
       }
-      const pmls = pending;
-      pending = [];
-      const pml = pmls[0];
-      const [, url, title] = heads[0];
-      const lists = {};
-      for (const m of body.matchAll(/<SPAN CLASS="drhed">([^<:]+):<\/SPAN>(?:&nbsp;|\s)*<span class="bls">([\s\S]*?)<\/span>/gi)) {
-        (lists[m[1].trim()] ??= []).push(...hrefs(m[2]));
-      }
-      const more = [...new Set(lists.More ?? [])];
-      const forums = [...new Set(lists.Forums ?? [])];
-      const xPosts = [...new Set(lists.X ?? [])];
-      const related = [...new Set(heads.slice(1).map((h) => decodeEntities(h[1])))].filter((u) => u !== decodeEntities(url));
-      const cite = citeText(body);
-      const dek = /<\/A>\s*<\/STRONG>(?:&nbsp;|\s)*&mdash;(?:&nbsp;|\s)*([\s\S]*?)<\/DIV>/i.exec(body.slice(heads[0].index));
-      const outlets = new Set([url, ...more, ...related].map(hostOf).filter(Boolean));
-      stories.push({
-        pml, pmls, section: sec.title, url: decodeEntities(url), title: stripHtml(title), cite,
-        snippet: dek ? truncate(stripHtml(dek[1]), 400) : null,
-        more, forums, xPosts, related,
-        socials: Object.fromEntries(Object.entries(lists).filter(([k]) => !['More', 'Forums', 'X'].includes(k)).map(([k, v]) => [k, v.length])),
-        outlets: outlets.size,
-      });
     }
   }
   return stories;
@@ -106,21 +98,20 @@ export default {
     const stories = home.ok ? parseHomepage(home.body) : [];
     const rows = river.ok ? parseRiver(river.body) : [];
     const timeByPml = new Map(rows.map((r) => [r.pml, r.published_at]));
-    const onHome = new Set(stories.flatMap((s) => s.pmls));
-    let rank = 0;
+    const onHome = new Set(stories.map((s) => s.pml));
 
     const items = stories.map((s) => ({
       id: `tm:${s.pml}`,
       title: s.title,
       url: s.url,
       snippet: s.snippet,
-      published_at: s.pmls.map((p) => timeByPml.get(p)).find(Boolean) ?? null,
-      aliases: [...s.more, ...s.related, ...s.forums, ...s.xPosts],
+      published_at: timeByPml.get(s.pml) ?? null,
+      aliases: [...s.more, ...s.forums, ...s.xPosts],
       engagement: {
-        outlets: s.outlets, x_posts: s.xPosts.length, forums: s.forums.length,
-        ...(s.section === 'Top News' ? { rank: ++rank } : {}),
+        outlets: s.more.length, x_posts: s.xPosts.length, forums: s.forums.length,
+        ...(s.section === 'Top News' && s.cluster ? { rank: s.cluster } : {}), // the cluster's position
       },
-      extra: { pml: s.pml, pmls: s.pmls, section: s.section, cite: s.cite, forum_urls: s.forums, socials: s.socials, permalink: `https://www.techmeme.com/${s.pml.slice(0, 6)}/${s.pml.slice(6)}#a${s.pml}` },
+      extra: { pml: s.pml, lead: s.lead, section: s.section, cite: s.cite, forum_urls: s.forums, socials: s.socials, permalink: `https://www.techmeme.com/${s.pml.slice(0, 6)}/${s.pml.slice(6)}#a${s.pml}` },
     }));
     for (const r of rows) {
       if (onHome.has(r.pml) || new Date(r.published_at) < ctx.since) continue;

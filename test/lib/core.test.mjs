@@ -83,6 +83,9 @@ test('window is at least 36 h, extends to cover a missed day, and caps at 72 h',
 test('text helpers', () => {
   assert.equal(decodeEntities('It&#8217;s &amp; &#x2014; &nbsp;x'), 'It’s & —  x'.replace(' ', ' '));
   assert.equal(stripHtml('<p>Hello <b>world</b><script>x()</script></p>'), 'Hello world');
+  // real Techmeme headlines (9/25-9/26); names are case-sensitive
+  assert.equal(decodeEntities('a 2025 &euro;120M fine; Niklas &Ouml;stberg; &pound;8B-&pound;10B; El Pa&iacute;s; &frac12; &rarr; &eacute;&Eacute;'), 'a 2025 €120M fine; Niklas Östberg; £8B-£10B; El País; ½ → éÉ');
+  assert.equal(decodeEntities('&AMP; &bogus;'), '& &bogus;');
   assert.equal(truncate('one two three four', 9), 'one two…');
   assert.equal(truncate('short', 9), 'short');
 });

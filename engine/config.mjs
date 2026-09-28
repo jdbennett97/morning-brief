@@ -83,7 +83,7 @@ export const STREAMS = {
   hf_papers: { family: 'research', minUpvotes: 15, max: 15, expected: { min: 5, max: 200, weekendMin: 0 } },
   alphaxiv: { family: 'research', pageSize: 20, expected: { min: 5, max: 40 } },
   openrouter: { family: 'official', expected: { min: 100, max: 3000 }, maxStalenessDays: 7 },
-  hf_orgs: { family: 'official', limit: 100, expected: { min: 100, max: 5000 } },
+  hf_orgs: { family: 'official', limit: 100, expected: { min: 100, max: 5000 }, maxStalenessDays: 7 },
   labwatch: { family: 'official', feeds: LAB_WATCH, maxNewPerFeed: 5, expected: { min: 10, max: 5000 } },
 };
 

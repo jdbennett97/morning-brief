@@ -47,6 +47,8 @@ export default {
       };
     });
     const newest = issues.map((e) => new Date(e.published)).filter((d) => !Number.isNaN(d.getTime())).sort((a, b) => b - a)[0];
-    return { items, parsed: entries.length, newest_entry_at: newest?.toISOString() ?? null, notes: [`${issues.length} [AINews] issues in the feed, ${recent.length} in the window`] };
+    // parsed counts issues only: if "[AINews]" issues vanish from the feed (a move, a renamed
+    // title), the stream fails as empty_parse instead of staying ok on podcasts and essays.
+    return { items, parsed: issues.length, newest_entry_at: newest?.toISOString() ?? null, notes: [`${issues.length} [AINews] issues in the feed, ${recent.length} in the window`] };
   },
 };

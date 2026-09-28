@@ -52,7 +52,33 @@ test('openrouter: a mass of new ids at once is treated as catalog churn', async 
   assert.equal(out.notices[0].code, 'catalog_churn');
 });
 
+test('openrouter: a model listed only as a :free variant is caught under its base id', async () => {
+  const catalog = { data: [
+    { id: 'openai/gpt-6-sol', name: 'OpenAI: GPT-6 Sol', created: 1790000000 },
+    { id: 'openai/gpt-6-sol:batch', name: 'OpenAI: GPT-6 Sol (batch)', created: 1790000000 },
+    { id: 'cohere/north-mini-code:free', name: 'Cohere: North Mini Code (free)', created: 1790000000 },
+  ] };
+  const state = loadState(null);
+  openSeen(state, 'openrouter').add('openai/gpt-6-sol');
+  const out = await runAdapter(openrouter, { stream: 'openrouter', now: NOW, state, bodies: { openrouter_models: JSON.stringify(catalog) } });
+  assert.deepEqual(out.items.map((i) => i.id), ['or:cohere/north-mini-code']);
+  assert.ok(openSeen(state, 'openrouter').has('cohere/north-mini-code'));
+});
+
 const QWEN_NOW = '2026-09-25T00:00:00Z'; // bootstrap cut: created after 2026-09-23T00:00Z
+
+test('hf_orgs: in a full 100-repo list, an old repo sliding in at the tail is not a release; a repo made public inside the range is', async () => {
+  const repo = (n, day) => ({ id: `Qwen/r${n}`, createdAt: new Date(Date.UTC(2026, 8, 20) - day * 864e5).toISOString(), likes: 0 });
+  const all = Array.from({ length: 101 }, (_, n) => repo(n, n)); // r0 newest ... r100 oldest
+  const state = loadState(null);
+  const seen = openSeen(state, 'hf_org:Qwen');
+  for (const m of all.slice(0, 100)) seen.add(m.id);
+  const run = (list) => runAdapter(hfOrgs, { stream: 'hf_orgs', now: QWEN_NOW, state, bodies: { hf_org_Qwen: JSON.stringify(list) } });
+  const removed = await run([...all.slice(0, 50), ...all.slice(51, 101)]); // r50 deleted, so r100 slides in
+  assert.deepEqual(removed.items, []);
+  const flipped = await run([...all.slice(0, 60), { ...repo('flip', 60.5), id: 'Qwen/flip' }, ...all.slice(60, 99)]);
+  assert.deepEqual(flipped.items.map((i) => i.id), ['hf:Qwen/flip']);
+});
 
 test('hf_orgs: the org list comes from config vendors', () => {
   const orgs = orgsOf(VENDORS).map((o) => o.org);

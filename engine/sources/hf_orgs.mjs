@@ -61,6 +61,12 @@ export default {
       if (seen.bootstrap) {
         bootstrapped++;
         add = add.filter((m) => new Date(m.createdAt).getTime() >= recentCut);
+      } else if (res.json.length >= ctx.conf.limit) {
+        // A full list shifts when a listed repo is deleted or made private, pulling in older repos
+        // at its tail. An unseen repo older than every seen one in the list is such a slide-in.
+        // (A repo made public today sits inside the list's range, so it's still caught.)
+        const oldestSeen = repos.filter((m) => seen.has(m.id) && m.createdAt).map((m) => m.createdAt).sort()[0];
+        if (oldestSeen) add = add.filter((m) => !(m.createdAt < oldestSeen));
       }
       for (const m of res.json) if (m.id) seen.add(m.id); // repacks too, so they never resurface
       if (add.length > MAX_NEW_PER_ORG) {

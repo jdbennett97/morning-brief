@@ -19,12 +19,12 @@ test('md-entries: OpenAI changelog entries take their year from the month headin
   assert.deepEqual(es[3].modelIds, ['gpt-5.6-terra-2026-08-28', 'gpt-5.6-terra'], 'dated snapshots are still models');
 });
 
-test('md-entries: xAI entries under month-only headings get no date, but a month start for staleness', () => {
+test('md-entries: xAI entries under month-only headings get no date, but their month', () => {
   const es = parseMdEntries(f('xai_release_notes.md'), 3, new Date('2026-09-25T00:00:00Z'));
   assert.deepEqual(es.map((e) => e.title.split(':')[0]), ['Grok 4.7', 'Grok Voice Transcribe 2.0', 'Grok 4.6']);
   assert.equal(es[0].date, null);
-  assert.equal(es[0].lastmod, '2026-09-01T00:00:00.000Z');
-  assert.equal(es[2].lastmod, '2026-08-01T00:00:00.000Z');
+  assert.equal(es[0].month, '2026-09-01T00:00:00.000Z');
+  assert.equal(es[2].month, '2026-08-01T00:00:00.000Z');
   assert.deepEqual(es[0].modelIds, ['grok-4.7']);
 });
 
@@ -55,11 +55,21 @@ test('zai-updates and deepseek-dates', () => {
   assert.ok(d[0].modelIds.includes('deepseek-v4.1-flash'));
 });
 
+test('deepseek-dates: a changed page layout parses to nothing, so the feed reports empty_parse', async () => {
+  const changed = f('deepseek_updates.html').replace(/<(\/?)h3/g, '<$1div');
+  assert.deepEqual(parseDeepseekDates(changed, 'https://api-docs.deepseek.com/updates'), []);
+  const conf = { ...STREAMS.labwatch, feeds: LAB_WATCH.filter((x) => x.id === 'deepseek_updates') };
+  const out = await runAdapter(labwatch, { stream: 'labwatch', now: NOW, conf, bodies: { lab_deepseek_updates: changed } });
+  assert.equal(out.subfeeds[0].error, 'empty_parse');
+  assert.equal(out.parsed, 0);
+});
+
 test('helpers', () => {
   assert.equal(headingDate('September 24, 2026'), '2026-09-24T00:00:00.000Z');
   assert.equal(headingDate('Sep 2', '2026'), '2026-09-02T00:00:00.000Z');
   assert.equal(headingDate('Grok 4.7'), null);
   assert.equal(mdText('**Bold** [link](https://x.y) `code_id` snake_case'), 'Bold link code_id snake_case');
+  assert.equal(mdText('### safety\\_identifier request field, a \\*literal\\* star'), '### safety_identifier request field, a *literal* star', 'escaped marks are kept, without the backslash');
   assert.deepEqual(modelIdsIn('use `claude-opus-5-5` and `mcp-client-2026-09-15`; Model: gpt-6-sol'), ['claude-opus-5-5', 'gpt-6-sol']);
 });
 
@@ -80,9 +90,7 @@ test('adapter, bootstrap: only recently dated entries are emitted; missing feeds
   const state = loadState(null);
   const out = await runAdapter(labwatch, { stream: 'labwatch', now: NOW, state, bodies: bodies() });
   const ids = out.items.map((i) => `${i.extra.feed}: ${i.title.split(' ').slice(0, 3).join(' ')}`);
-  assert.deepEqual(ids.sort(), [
-    'anthropic_sitemap: Claude discovers novel', // slug title: the page <title> isn't in the fixture
-    'anthropic_sitemap: Project swap',
+  assert.deepEqual(ids.sort(), [ // no sitemap pages: a recent lastmod can be an edit of an old page
     'claude_release_notes: The Compliance API',
     "claude_release_notes: We're resuming billing",
     'deepmind_rss: Introducing Gemini 3.8',
@@ -122,7 +130,21 @@ test('adapter: more new entries than the per-feed cap are held for the next run,
   const first = await runAdapter(labwatch, { stream: 'labwatch', now: NOW, state, conf, bodies: { lab_deepmind_rss: f('deepmind_rss.xml') } });
   assert.equal(first.items.length, 1);
   assert.equal(first.items[0].title, 'Introducing Gemini 3.8 Live with Live Avatar', 'newest first');
-  assert.match(first.notes.join(' '), /2 held for the next run/);
+  assert.match(first.notes.join(' '), /1 held for the next run/);
+  assert.match(first.notes.join(' '), /1 old entries changed text/, 'the 9/01 post is too old to be new');
   const second = await runAdapter(labwatch, { stream: 'labwatch', now: NOW, state, conf, bodies: { lab_deepmind_rss: f('deepmind_rss.xml') } });
   assert.deepEqual(second.items.map((i) => i.title), ['Gemini 3.8 text-to-speech says hello']);
+});
+
+test('adapter: a lab rewording old entries does not bring them back as new (xAI, 9/28)', async () => {
+  const conf = { ...STREAMS.labwatch, feeds: LAB_WATCH.filter((x) => x.id === 'xai_release_notes') };
+  const state = loadState(null);
+  const md = f('xai_release_notes.md');
+  await runAdapter(labwatch, { stream: 'labwatch', now: NOW, state, conf, bodies: { lab_xai_release_notes: md } }); // bootstrap
+  const edited = md.replace('`grok-4.6` is available.', '`grok-4.6` is available on the SpaceXAI API.')
+    .replace('## September\n', '## September\n\n### safety\\_identifier request field\n\nYou can now send `safety_identifier`.\n');
+  const out = await runAdapter(labwatch, { stream: 'labwatch', now: '2026-09-28T13:05:00Z', state, conf, bodies: { lab_xai_release_notes: edited } });
+  assert.deepEqual(out.items.map((i) => i.title.split(':')[0]), ['safety_identifier request field'], 'the August entry is only an edit');
+  assert.match(out.notes.join(' '), /xai_release_notes: 1 old entries changed text/);
+  assert.equal(out.items[0].extra.month, '2026-09-01T00:00:00.000Z');
 });

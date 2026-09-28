@@ -5,7 +5,7 @@
 // only does the merges that are certain, plus grouping same-run releases by model family.
 
 import { STREAMS } from '../config.mjs';
-import { canon, isListingPage, modelFamily, modelSlugFromUrl, normModel, urlIdKeys } from '../lib/canon.mjs';
+import { canon, isListingPage, modelFamily, modelNameIn, modelSlugFromUrl, normModel, urlIdKeys } from '../lib/canon.mjs';
 
 const MAX_UNIT = 40; // a key that would build a bigger unit is skipped and logged
 const MODEL_BEARING = new Set(['openrouter', 'hf_orgs', 'labwatch']);
@@ -25,9 +25,13 @@ export function cutPapers(items, conf = STREAMS.hf_papers) {
   return { kept: items.filter((i) => i.source !== 'hf_papers' || keep.has(i.id)), dropped };
 }
 
-/** Identity keys for one item. Mutates nothing; returns sorted unique keys and whether a listing URL was skipped. */
+/**
+ * Identity keys for one item. Mutates nothing; returns sorted unique keys, the model families of
+ * its model ids, and how many listing URLs were skipped.
+ */
 export function keysFor(item) {
   const keys = new Set();
+  const families = new Set();
   let listingSkipped = 0;
   const urls = [item.url, ...(item.aliases ?? []), item.discussion_url].filter(Boolean);
   for (const [n, raw] of urls.entries()) {
@@ -42,20 +46,32 @@ export function keysFor(item) {
   if (item.source === 'openrouter') keys.add(item.id); // or:{model id}
   if (item.family === 'official') { // model ids become keys only from official items
     const ids = [...(item.model_ids ?? [])];
-    const slug = item.official_kind === 'lab_post' ? modelSlugFromUrl(canon(item.url)) : null;
-    if (slug) ids.push(slug);
-    for (const id of ids) {
+    // A lab post names its model in a short URL slug or title ("Introducing GPT-6 Sol and Luna").
+    if (item.official_kind === 'lab_post') ids.push(modelSlugFromUrl(canon(item.url)), modelNameIn(item.title));
+    for (const id of ids.filter(Boolean)) {
       const n = normModel(id);
-      if (n && /\d/.test(n)) keys.add(`model:${n}`);
+      if (!n || !/\d/.test(n)) continue;
+      keys.add(`model:${n}`);
+      const fam = modelFamily(id);
+      if (fam) families.add(fam);
     }
   }
-  return { keys: [...keys].sort(), listingSkipped };
+  return { keys: [...keys].sort(), families: [...families].sort(), listingSkipped };
 }
 
 function unionFind(n) {
   const parent = Array.from({ length: n }, (_, i) => i);
+  const size = Array(n).fill(1);
   const find = (x) => { while (parent[x] !== x) x = parent[x] = parent[parent[x]]; return x; };
-  return { find, union: (a, b) => { const ra = find(a); const rb = find(b); if (ra !== rb) parent[rb] = ra; } };
+  const union = (a, b) => { const ra = find(a); const rb = find(b); if (ra !== rb) { parent[rb] = ra; size[ra] += size[rb]; } };
+  /** Union all of `idx` unless the result would exceed `max` items; returns the would-be size. */
+  const unionAll = (idx, max) => {
+    const roots = [...new Set(idx.map(find))];
+    const total = roots.reduce((s, r) => s + size[r], 0);
+    if (total <= max) for (const r of roots.slice(1)) union(roots[0], r);
+    return total;
+  };
+  return { find, unionAll };
 }
 
 const TITLE_RANK = { official: 0, coverage: 1, community: 2, research: 3, social: 4 };
@@ -93,32 +109,33 @@ function summarize(members) {
 export function normalize(inputItems, conf = STREAMS.hf_papers) {
   const { kept, dropped } = cutPapers(inputItems, conf);
   let listingSkipped = 0;
-  const items = kept.map((it) => {
-    const { keys, listingSkipped: ls } = keysFor(it);
+  const families = [];
+  const items = kept.map((it, i) => {
+    const { keys, families: fams, listingSkipped: ls } = keysFor(it);
     listingSkipped += ls;
+    families[i] = fams;
     return { ...it, canonical_url: canon(it.url), keys };
   });
 
+  // Any key or family that would build a unit of more than MAX_UNIT items is skipped and logged.
   const uf = unionFind(items.length);
+  const oversize = [];
+  const merge = (key, idx) => {
+    if (idx.length < 2) return;
+    const size = uf.unionAll(idx, MAX_UNIT);
+    if (size > MAX_UNIT) oversize.push({ key, size });
+  };
   const byKey = new Map();
   items.forEach((it, i) => it.keys.forEach((k) => (byKey.get(k) ?? byKey.set(k, []).get(k)).push(i)));
-  const oversize = [];
-  for (const [key, idx] of byKey) {
-    if (idx.length < 2) continue;
-    if (idx.length > MAX_UNIT) { oversize.push({ key, size: idx.length }); continue; }
-    for (const j of idx.slice(1)) uf.union(idx[0], j);
-  }
+  for (const [key, idx] of byKey) merge(key, idx);
 
   // Same-run releases group by vendor + model family (GPT-6 Sol and Luna; the three MiMo-V2.6 repos).
   const byFamily = new Map();
   items.forEach((it, i) => {
     if (it.family !== 'official' || !MODEL_BEARING.has(it.source)) return;
-    for (const k of it.keys.filter((x) => x.startsWith('model:'))) {
-      const fam = modelFamily(k.slice(6));
-      if (fam) (byFamily.get(`${it.vendor}|${fam}`) ?? byFamily.set(`${it.vendor}|${fam}`, new Set()).get(`${it.vendor}|${fam}`)).add(i);
-    }
+    for (const fam of families[i]) (byFamily.get(`${it.vendor}|${fam}`) ?? byFamily.set(`${it.vendor}|${fam}`, []).get(`${it.vendor}|${fam}`)).push(i);
   });
-  for (const idx of byFamily.values()) { const [first, ...rest] = [...idx]; for (const j of rest) uf.union(first, j); }
+  for (const [key, idx] of byFamily) merge(`family:${key}`, idx);
 
   const groups = new Map();
   items.forEach((_, i) => { const r = uf.find(i); (groups.get(r) ?? groups.set(r, []).get(r)).push(i); });
@@ -127,7 +144,7 @@ export function normalize(inputItems, conf = STREAMS.hf_papers) {
     return {
       item_ids: members.map((m) => m.id),
       keys: [...new Set(members.flatMap((m) => m.keys))].sort(),
-      model_families: [...new Set(members.flatMap((m) => m.keys.filter((k) => k.startsWith('model:')).map((k) => modelFamily(k.slice(6))).filter(Boolean)))].sort(),
+      model_families: [...new Set(idx.flatMap((i) => families[i]))].sort(),
       size: members.length,
       ...summarize(members),
     };

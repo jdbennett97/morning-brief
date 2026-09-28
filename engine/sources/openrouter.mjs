@@ -2,7 +2,8 @@
 // The only source that reliably catches closed models within hours. `created` is OpenRouter's
 // own listing time, not the release date (Command A+, a May model, was listed on 9/22), so it's
 // kept as extra.listed_at and used only for the bootstrap cut. Ids with ':' (batch/free
-// variants) or starting with '~' (aliases) are not separate models.
+// variants) are not separate models: they count under their base id, so a model listed only
+// as ':free' is still caught. Ids starting with '~' are aliases and are dropped.
 
 const MAX_NEW = 40; // more than this at once looks like a catalog rebuild, not releases
 
@@ -16,7 +17,13 @@ export default {
   async fetch(ctx) {
     const res = await ctx.http.get('https://openrouter.ai/api/v1/models', { label: 'openrouter_models', as: 'json' });
     const all = res.ok ? res.json.data ?? [] : [];
-    const models = all.filter((m) => m.id && !m.id.includes(':') && !m.id.startsWith('~'));
+    const byBase = new Map();
+    for (const m of all) {
+      if (!m.id || m.id.startsWith('~')) continue;
+      const id = m.id.split(':')[0];
+      if (!byBase.has(id) || !m.id.includes(':')) byBase.set(id, { ...m, id }); // the plain listing wins
+    }
+    const models = [...byBase.values()];
     const seen = ctx.seen('openrouter');
     const recentCut = ctx.now.getTime() / 1000 - ctx.bootstrapHours * 3600;
     let fresh = models.filter((m) => !seen.has(m.id));

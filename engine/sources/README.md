@@ -27,7 +27,7 @@ export default {
 | `conf` | this stream's entry in `STREAMS` |
 | `vendors`, `repackRe`, `bootstrapHours` | from `config.mjs` |
 | `http.get(url, { label, as: 'json' \| 'text', optional })` | returns `{ ok, status, body, json, error }` and never throws. **`label` must match the probe's name for the same request** (for example `hn_algolia`, `hf_org_Qwen`, `lab_openai_changelog`) so probe recordings replay. Enrichment requests that may be missing in a replay (a README, a page title) pass `optional: true` and use a label like `hf_readme_<org>__<repo>`. |
-| `seen(key)` | seen-set for diff sources: `{ bootstrap, has(id), add(id) }`. On `bootstrap` (first run), only emit entries whose own timestamp is trustworthy and within `bootstrapHours`, and add everything to the set. |
+| `seen(key)` | seen-set for diff sources: `{ bootstrap, has(id), add(id) }`. On `bootstrap` (first run), only emit entries whose own timestamp is trustworthy and within `bootstrapHours` (a sitemap `lastmod` is not: it moves when an old page is edited), and add everything to the set. Changes are staged: they are kept only if the adapter returns without throwing or timing out, so a failed run can't mark entries seen that it never emitted. |
 | `deferred` | `{ [key]: entries[] }` held back by per-feed caps; carry them to the next run instead of marking them seen |
 | `notice(level, code, text)` | adds a notice to the report and edition (`level`: `info` or `warn`) |
 

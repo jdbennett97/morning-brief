@@ -4,7 +4,7 @@ A private, once-a-day AI news brief. It follows topics and their popularity acro
 
 The full design is in [docs/DESIGN.md](docs/DESIGN.md). It's built milestone by milestone, and each step has its own pass/fail gate.
 
-**Status: M0a done** (source probe passes from GitHub, recording daily; Gemini preflight passes). Next: M0b, fetching and normalizing the sources with no AI calls. The old engine keeps sending the daily email until the M1 cutover.
+**Status: M0b done** (all 9 sources fetched, merged into units and reported, with no AI calls; recorded days replay offline). Next: M0c, the Gemini stages (grouping, judging, cards) on recorded days. The old engine keeps sending the daily email until the M1 cutover.
 
 ## Run locally (Node 22+)
 
@@ -12,6 +12,9 @@ The full design is in [docs/DESIGN.md](docs/DESIGN.md). It's built milestone by 
 node tools/probe.mjs            # check every source; raw responses saved to out/probe/<stamp>/
 node tools/probe.mjs hn hf_org  # only sources whose names start with these
 node tools/preflight.mjs        # check the Gemini key, models and JSON output (needs GEMINI_API_KEY in .env)
+npm test                        # unit tests (fixtures only, no network)
+node engine/run.mjs             # live dry run: fetch, normalize, report to out/runs/<edition>/report.md (state in out/state/)
+node engine/run.mjs --replay <recording dir>   # replay a recorded day offline (a probe dir or a run's http/ dir)
 ```
 
 Copy `.env.example` to `.env` for local keys. `.env` is git-ignored.

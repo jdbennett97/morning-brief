@@ -9,7 +9,7 @@ const NOW = '2026-09-25T18:34:00Z'; // window from 2026-09-24T06:34Z
 
 test('ainews: only [AINews] issues inside the window, newest first, capped', async () => {
   const out = await runAdapter(ainews, { stream: 'ainews', now: NOW, bodies: { ainews: fixture('ainews', 'ainews.xml') } });
-  assert.equal(out.parsed, 4, 'every feed entry counts toward health, podcasts included');
+  assert.equal(out.parsed, 3, 'issues count toward health, podcasts do not');
   assert.deepEqual(out.items.map((i) => i.id), ['ainews:ainews-the-future-of-latent-space', 'ainews:ainews-meta-connect-2026-muse-glasses']);
   assert.equal(out.newest_entry_at, '2026-09-25T05:37:00.000Z');
   const issue = out.items[0];
@@ -18,6 +18,12 @@ test('ainews: only [AINews] issues inside the window, newest first, capped', asy
     'links are de-duplicated and the subscribe link is dropped');
   assert.equal(issue.extra.x_links, 2);
   assert.deepEqual(issue.aliases, [], 'an issue covers many events, so its links must not become aliases');
+});
+
+test('ainews: a feed with no [AINews] issues left parses to 0, so a move or renamed title is not silent', async () => {
+  const body = fixture('ainews', 'ainews.xml').replaceAll('[AINews]', '[AI News]');
+  const out = await runAdapter(ainews, { stream: 'ainews', now: NOW, bodies: { ainews: body } });
+  assert.equal(out.parsed, 0);
 });
 
 test('ainews: maxIssues caps the issues taken', async () => {

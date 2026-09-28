@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Morning Brief engine CLI (docs/DESIGN.md §7). M0b: fetch → normalize → report, no LLM.
 //
-//   node engine/run.mjs                          live dry run; outputs in out/runs/<edition>/
+//   node engine/run.mjs                          live dry run; outputs in out/runs/<edition>/ (a rerun: <edition>-<HHMMSS>/)
 //   node engine/run.mjs --replay <recording dir> replay a recorded day (a probe dir or a run's http/ dir)
 //   node engine/run.mjs --only hn,reddit         a subset of streams
 //   node engine/run.mjs --until fetch            stop after a stage
@@ -48,7 +48,10 @@ async function main() {
   const now = opt.now ? new Date(opt.now) : (replay && recordingTime(opt.replay)) || new Date();
   if (Number.isNaN(now.getTime())) throw new Error('could not determine the run time; pass --now <iso>');
   const edition = editionDate(now);
-  const outDir = path.join('out', 'runs', replay ? `${edition}-replay-${path.basename(path.resolve(opt.replay))}` : edition);
+  let outDir = path.join('out', 'runs', replay ? `${edition}-replay-${path.basename(path.resolve(opt.replay))}` : edition);
+  // Another live run of the same edition gets its own folder: the earlier run already advanced
+  // state, so overwriting its outputs and recordings would lose what it found.
+  if (!replay && fs.existsSync(outDir)) outDir = `${outDir}-${now.toISOString().slice(11, 19).replace(/:/g, '')}`;
   fs.mkdirSync(outDir, { recursive: true });
 
   const stateDir = opt.state ?? (replay ? null : path.join('out', 'state'));

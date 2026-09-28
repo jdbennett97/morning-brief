@@ -3,7 +3,9 @@
 //
 // Entries beyond conf.maxNewPerFeed stay un-seen, so they come out on the next run instead of
 // being lost. On a feed's first run (bootstrap) only entries dated within bootstrapHours are
-// emitted. Changelog entries share their page URL, so they carry extra.shared_page and
+// emitted. Entries are keyed by their text, so a lab editing an old entry changes its key: an
+// unseen entry whose own date is over EDIT_SLACK_DAYS old is recorded as seen but not emitted.
+// Changelog entries share their page URL, so they carry extra.shared_page and
 // normalization does not key them by URL (otherwise one changelog would become one story).
 
 import { createHash } from 'node:crypto';
@@ -12,6 +14,15 @@ import { decodeEntities, stripHtml, truncate } from '../lib/text.mjs';
 import { monthNumber } from '../lib/time.mjs';
 
 const sha = (s, n = 10) => createHash('sha1').update(s).digest('hex').slice(0, n);
+const EDIT_SLACK_DAYS = 7; // changelog entries are often posted a day or two after their heading date
+
+/** An entry's own date: its dated heading, or the end of its month heading. A sitemap lastmod is only an edit time. */
+function ownDate(e) {
+  if (e.date) return new Date(e.date);
+  if (!e.month) return null;
+  const m = new Date(e.month);
+  return new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 1));
+}
 
 // ---- helpers ---------------------------------------------------------------------------
 
@@ -21,8 +32,9 @@ export function mdText(s) {
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/^\s*[-*]\s+/gm, '')
+    .replace(/\\([*_`])/g, (_, c) => String.fromCharCode(0xe000 + '*_`'.indexOf(c))) // escaped marks are literal: hide them
     .replace(/\*\*|__|`|(?<!\w)[*_]|[*_](?!\w)/g, '') // emphasis and code marks, not underscores inside words
-    .replace(/\\([*_`])/g, '$1'));
+    .replace(/[-]/g, (c) => '*_`'[c.charCodeAt(0) - 0xe000]));
 }
 
 function firstSentence(s, max = 200) {
@@ -83,7 +95,7 @@ export function parseMdEntries(md, level, now = new Date()) {
     const body = lines.slice(h.i + 1, end).join('\n').trim();
     const year = (/\b(\d{4})\b/.exec(parent) ?? [])[1] ?? null;
     const date = headingDate(h.text, year);
-    const month = date ? null : monthStart(parent, now); // xAI: entries under "## September" (staleness only)
+    const month = date ? null : monthStart(parent, now); // xAI: entries under "## September"
     // "Feature · Model: gpt-6-sol · API: …" tag lines carry model ids but make poor titles.
     const isTagLine = (l) => /·/.test(l) || /^(Feature|Update|Fix|Deprecation|Retirement|Model|API)$/.test(l.trim());
     const prose = body.split('\n').filter((l) => l.trim() && !isTagLine(l)).join(' ');
@@ -92,7 +104,7 @@ export function parseMdEntries(md, level, now = new Date()) {
       title: date ? firstSentence(prose || h.text) : truncate(`${mdText(h.text)}: ${firstSentence(prose)}`, 220),
       text: mdText(body),
       date,
-      lastmod: month,
+      month,
       modelIds: modelIdsIn(`${h.text} ${body}`),
     });
   });
@@ -207,6 +219,7 @@ export default {
   name: 'labwatch',
   async fetch(ctx) {
     const recentCut = ctx.now.getTime() - ctx.bootstrapHours * 3600e3;
+    const editCut = ctx.now.getTime() - EDIT_SLACK_DAYS * 864e5;
     const results = await Promise.all(ctx.conf.feeds.map((f) => readFeed(ctx, f)));
     const items = [];
     const subfeeds = [];
@@ -216,13 +229,20 @@ export default {
       const sf = { id: feed.id, ok: !error && entries.length > 0, error: error ?? (entries.length ? null : 'empty_parse'), parsed: entries.length, emitted: 0, newest_entry_at: null, maxStalenessDays: feed.maxStalenessDays };
       subfeeds.push(sf);
       if (!entries.length) continue;
-      const dates = entries.map((e) => e.date ?? e.lastmod).filter(Boolean).sort();
+      const when = (e) => e.date ?? e.month ?? e.lastmod;
+      const dates = entries.map(when).filter(Boolean).sort();
       sf.newest_entry_at = dates.at(-1) ?? null;
 
       const seen = ctx.seen(`lab:${feed.id}`);
       let fresh = entries.filter((e) => !seen.has(e.key));
-      if (seen.bootstrap) fresh = fresh.filter((e) => (e.date ?? e.lastmod) && new Date(e.date ?? e.lastmod).getTime() >= recentCut);
-      fresh.sort((a, b) => String(b.date ?? b.lastmod ?? '').localeCompare(String(a.date ?? a.lastmod ?? '')));
+      if (seen.bootstrap) {
+        fresh = fresh.filter((e) => e.date && new Date(e.date).getTime() >= recentCut);
+      } else {
+        const edited = fresh.filter((e) => ownDate(e)?.getTime() < editCut);
+        if (edited.length) notes.push(`${feed.id}: ${edited.length} old entries changed text; recorded, not emitted`);
+        fresh = fresh.filter((e) => !edited.includes(e));
+      }
+      fresh.sort((a, b) => String(when(b) ?? '').localeCompare(String(when(a) ?? '')));
       const take = fresh.slice(0, ctx.conf.maxNewPerFeed);
       if (fresh.length > take.length) notes.push(`${feed.id}: ${fresh.length} new entries; ${fresh.length - take.length} held for the next run`);
       const held = new Set(fresh.slice(take.length).map((e) => e.key));
@@ -244,7 +264,7 @@ export default {
           published_at: e.date,
           model_ids: e.modelIds,
           // Changelog entries share one page (anchors are dropped when URLs are canonicalized).
-          extra: { feed: feed.id, lastmod: e.lastmod ?? null, shared_page: feed.type === 'markdown' || feed.type === 'html' },
+          extra: { feed: feed.id, lastmod: e.lastmod ?? null, month: e.month ?? null, shared_page: feed.type === 'markdown' || feed.type === 'html' },
         });
         sf.emitted++;
       }

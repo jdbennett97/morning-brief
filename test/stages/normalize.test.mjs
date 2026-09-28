@@ -9,15 +9,29 @@ const official = (source, vendor, f) => item({ source, family: 'official', vendo
 const unitOf = (res, id) => res.units.find((u) => u.item_ids.includes(id));
 const together = (res, ...ids) => ids.every((id) => unitOf(res, id) === unitOf(res, ids[0]));
 
-test('gate: GPT-6 Sol and Luna (OpenRouter tiers + the changelog entry) form one unit', () => {
+test('gate: GPT-6 Sol and Luna (OpenRouter tiers, the changelog entry, the launch post and its HN thread) form one unit', () => {
   const res = normalize([
     official('openrouter', 'openai', { id: 'or:openai/gpt-6-sol', url: 'https://openrouter.ai/openai/gpt-6-sol', official_kind: 'model_catalog', model_ids: ['openai/gpt-6-sol', 'openai/gpt-6-sol-20260922'] }),
     official('openrouter', 'openai', { id: 'or:openai/gpt-6-sol-pro', url: 'https://openrouter.ai/openai/gpt-6-sol-pro', official_kind: 'model_catalog', model_ids: ['openai/gpt-6-sol-pro'] }),
     official('openrouter', 'openai', { id: 'or:openai/gpt-6-luna', url: 'https://openrouter.ai/openai/gpt-6-luna', official_kind: 'model_catalog', model_ids: ['openai/gpt-6-luna'] }),
     official('labwatch', 'openai', { id: 'lab:openai_changelog:a', url: 'https://developers.openai.com/api/docs/changelog', official_kind: 'changelog', model_ids: ['gpt-6-sol', 'gpt-6-luna'], extra: { shared_page: true } }),
+    // the real 9/22 RSS item: its slug is too long for the old slug rule
+    official('labwatch', 'openai', { id: 'lab:openai_news_rss:b', url: 'https://openai.com/index/introducing-gpt-6-sol-and-luna', official_kind: 'lab_post', title: 'Introducing GPT-6 Sol and Luna' }),
+    item({ id: 'hn:gpt6', url: 'https://openai.com/index/introducing-gpt-6-sol-and-luna/', title: 'GPT-6 Sol and Luna' }),
+    official('labwatch', 'openai', { id: 'lab:openai_news_rss:c', url: 'https://openai.com/index/better-prompt-caching-for-gpt-6', official_kind: 'lab_post', title: 'Better prompt caching for GPT-6' }),
   ]);
-  assert.equal(res.units.length, 1);
-  assert.deepEqual(res.units[0].model_families, ['gpt-6']);
+  assert.ok(together(res, 'or:openai/gpt-6-sol', 'or:openai/gpt-6-luna', 'lab:openai_changelog:a', 'lab:openai_news_rss:b', 'hn:gpt6'));
+  assert.equal(unitOf(res, 'or:openai/gpt-6-sol').size, 6);
+  assert.deepEqual(unitOf(res, 'or:openai/gpt-6-sol').model_families, ['gpt-6']);
+  assert.equal(unitOf(res, 'lab:openai_news_rss:c').size, 1, 'a feature post that mentions GPT-6 in a headline stays apart');
+});
+
+test('sizes of one release share a family; a size is not part of the version', () => {
+  const repo = (id, vendor = 'qwen') => official('hf_orgs', vendor, { id: `hf:${id}`, url: `https://huggingface.co/${id}`, official_kind: 'weights', model_ids: [id] });
+  const res = normalize([repo('Qwen/Qwen3.8-0.6B'), repo('Qwen/Qwen3.8-1.7B'), repo('Qwen/Qwen3.8-27B'), repo('openai/gpt-oss-20b', 'openai'), repo('openai/gpt-oss-120b', 'openai')]);
+  assert.ok(together(res, 'hf:Qwen/Qwen3.8-0.6B', 'hf:Qwen/Qwen3.8-1.7B', 'hf:Qwen/Qwen3.8-27B'));
+  assert.ok(together(res, 'hf:openai/gpt-oss-20b', 'hf:openai/gpt-oss-120b'));
+  assert.equal(res.units.length, 2);
 });
 
 test('gate: the three MiMo-V2.6 repos form one unit', () => {
@@ -99,6 +113,24 @@ test('a key shared by more than 40 items is skipped and logged instead of buildi
   const res = normalize(many);
   assert.equal(res.units.length, 41);
   assert.deepEqual(res.stats.oversize_keys, [{ key: 'url:https://youtube.com/watch?v=same', size: 41 }]);
+});
+
+test('the 40-item guard counts the unit a key would build, so smaller keys cannot chain into a giant unit', () => {
+  const a = Array.from({ length: 25 }, (_, i) => item({ id: `a:${i}`, url: `https://a${i}.com/p`, aliases: ['https://youtube.com/watch?v=A'] }));
+  const b = Array.from({ length: 25 }, (_, i) => item({ id: `b:${i}`, url: `https://b${i}.com/p`, aliases: ['https://youtube.com/watch?v=B'] }));
+  const bridge = item({ id: 'ab', url: 'https://bridge.com/p', aliases: ['https://youtube.com/watch?v=A', 'https://youtube.com/watch?v=B'] });
+  const res = normalize([bridge, ...a, ...b]);
+  assert.ok(Math.max(...res.units.map((u) => u.size)) <= 40);
+  assert.equal(res.stats.oversize_keys.length, 1);
+  assert.equal(res.stats.oversize_keys[0].size, 51);
+});
+
+test('a Hugging Face discussion thread does not join the release unit', () => {
+  const res = normalize([
+    official('hf_orgs', 'meta', { id: 'hf:meta-llama/Llama-5-70B', url: 'https://huggingface.co/meta-llama/Llama-5-70B', official_kind: 'weights', model_ids: ['meta-llama/Llama-5-70B'] }),
+    item({ id: 'reddit:bug', source: 'reddit', url: 'https://huggingface.co/meta-llama/Llama-5-70B/discussions/12', title: 'Llama 5 70B chat template is broken' }),
+  ]);
+  assert.equal(res.units.length, 2);
 });
 
 test('cutPapers: upvotes >= 15 or also on alphaXiv, capped by upvotes', () => {

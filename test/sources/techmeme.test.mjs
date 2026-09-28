@@ -9,17 +9,17 @@ const bodies = () => ({ techmeme_live: fixture('techmeme', 'techmeme_live.html')
 test('techmeme: homepage stories from Top News and More News; sponsors and Newest are skipped', async () => {
   const out = await runAdapter(techmeme, { stream: 'techmeme', now: NOW, bodies: bodies() });
   const home = out.items.filter((i) => i.extra.section !== 'River');
-  assert.deepEqual(home.map((i) => i.id), ['tm:260925p10', 'tm:260925p3', 'tm:260925p2']);
+  assert.deepEqual(home.map((i) => i.id), ['tm:260925p10', 'tm:260925p3', 'tm:260924p47', 'tm:260924p50', 'tm:260925p2']);
   assert.ok(!out.items.some((i) => /Subquadratic/.test(i.title)), 'sponsor post skipped');
-  assert.deepEqual(home.map((i) => i.extra.section), ['Top News', 'Top News', 'More News']);
-  assert.deepEqual(home.map((i) => i.engagement.rank), [1, 2, undefined]);
+  assert.deepEqual(home.map((i) => i.extra.section), ['Top News', 'Top News', 'Top News', 'Top News', 'More News']);
+  assert.deepEqual(home.map((i) => i.engagement.rank), [1, 2, 2, 2, undefined], 'rank is the cluster position');
 });
 
 test('techmeme: outlet count, forum and X links, aliases, cite and dek', async () => {
   const out = await runAdapter(techmeme, { stream: 'techmeme', now: NOW, bodies: bodies() });
   const s = out.items.find((i) => i.id === 'tm:260925p10');
   assert.equal(s.url, 'https://www.cnbc.com/2026/09/25/pentagon-anthropic-ai-risk-appeals-court.html');
-  assert.equal(s.engagement.outlets, 4, 'cnbc + reuters + wsj + nytimes (two Reuters links count once)');
+  assert.equal(s.engagement.outlets, 4, 'the number of "More:" links');
   assert.equal(s.engagement.forums, 1);
   assert.equal(s.extra.cite, 'Ashley Capoot / CNBC');
   assert.equal(s.snippet, 'The court ruled Friday that the Pentagon may exclude Anthropic.');
@@ -29,14 +29,21 @@ test('techmeme: outlet count, forum and X links, aliases, cite and dek', async (
   assert.equal(s.published_at, '2026-09-25T13:10:00.000Z', '9:10 AM EDT from the river');
 });
 
-test('techmeme: a story opening with two anchors keeps both ids, and related headlines become aliases', async () => {
+test('techmeme: each item in a cluster is its own story with its own links, even when the anchors are out of place', async () => {
   const out = await runAdapter(techmeme, { stream: 'techmeme', now: NOW, bodies: bodies() });
-  const s = out.items.find((i) => i.id === 'tm:260925p3');
-  assert.deepEqual(s.extra.pmls, ['260925p3', '260924p47']);
-  assert.equal(s.engagement.x_posts, 2);
-  assert.ok(s.aliases.includes('https://thehill.com/homenews/administration/6109283-xi-china-us-ai/'));
-  assert.ok(s.aliases.includes('https://x.com/someone/status/2103000000000000001'));
-  assert.equal(s.engagement.outlets, 4, 'semafor + politico + thehill + ft');
+  const [lead, hill, nikkei] = ['tm:260925p3', 'tm:260924p47', 'tm:260924p50'].map((id) => out.items.find((i) => i.id === id));
+  assert.equal(lead.url, 'https://www.semafor.com/article/09/25/2026/white-house-ai-safety');
+  assert.equal(lead.engagement.outlets, 1);
+  assert.equal(lead.engagement.x_posts, 2);
+  assert.ok(lead.aliases.includes('https://x.com/someone/status/2103000000000000001'));
+  assert.ok(!lead.aliases.some((u) => /thehill|ft\.com/.test(u)), "a related item's links are not the lead's");
+  assert.equal(lead.extra.lead, null);
+  assert.match(hill.title, /^At a White House summit/);
+  assert.equal(hill.engagement.outlets, 3, 'an ourh-classed link inside "More:" is still a More link');
+  assert.equal(hill.extra.lead, '260925p3');
+  assert.equal(nikkei.title, 'Xi says the US and China should keep AI under human control', 'not the headline after the misplaced anchor');
+  assert.equal(nikkei.published_at, '2026-09-25T03:00:00.000Z', 'its own river time (11 PM EDT)');
+  assert.equal(out.items.filter((i) => i.id === 'tm:260924p50').length, 1, 'not repeated as a river item');
 });
 
 test('techmeme: river rows off the homepage become items with Eastern times converted to UTC; old rows are dropped', async () => {
@@ -60,6 +67,6 @@ test('techmeme: the river failing leaves homepage stories and a failed subfeed',
   const b = bodies();
   b.techmeme_river = { status: 403, body: '' };
   const out = await runAdapter(techmeme, { stream: 'techmeme', now: NOW, bodies: b });
-  assert.equal(out.items.length, 3);
+  assert.equal(out.items.length, 5);
   assert.equal(out.subfeeds.find((s) => s.id === 'river').error, 'HTTP 403');
 });
