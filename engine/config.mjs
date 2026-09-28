@@ -52,14 +52,21 @@ export const VENDORS = {
 };
 
 // Lab Watch lite (§4 stream 8). `id` doubles as the recording label (`lab_<id>`), matching the probe.
+// parse:
+//   md-entries       one entry per heading at `level` (OpenAI: "### Sep 22" under "## September, 2026";
+//                    xAI: "### Grok 4.7" under "## September")
+//   md-date-bullets  date headings at `level`, one entry per top-level bullet (Claude, Gemini)
+//   zai-updates      <Update label="YYYY-MM-DD" description="GLM-5.3"> blocks
+//   deepseek-dates   <h2>Date: YYYY-MM-DD</h2> sections with one <h3> per release
+// `page` is the human-readable URL for entries of a changelog (its entries share it).
 // maxStalenessDays: how long without a new entry before a "stale feed" notice, from each feed's cadence.
 export const LAB_WATCH = [
-  { id: 'openai_changelog', vendor: 'openai', type: 'markdown', parse: 'md-headings', levels: [3], url: 'https://developers.openai.com/api/docs/changelog.md', maxStalenessDays: 21 },
-  { id: 'claude_release_notes', vendor: 'anthropic', type: 'markdown', parse: 'md-headings', levels: [3], url: 'https://platform.claude.com/docs/en/release-notes/overview.md', maxStalenessDays: 21 },
-  { id: 'gemini_changelog', vendor: 'google', type: 'markdown', parse: 'md-headings', levels: [2], url: 'https://ai.google.dev/gemini-api/docs/changelog.md.txt', maxStalenessDays: 21 },
-  { id: 'xai_release_notes', vendor: 'xai', type: 'markdown', parse: 'md-headings', levels: [3], url: 'https://docs.x.ai/developers/release-notes.md', maxStalenessDays: 45 },
-  { id: 'zai_release_notes', vendor: 'zhipu', type: 'markdown', parse: 'zai-updates', url: 'https://docs.z.ai/release-notes/new-released.md', maxStalenessDays: 60 },
-  { id: 'deepseek_updates', vendor: 'deepseek', type: 'html', parse: 'deepseek-dates', url: 'https://api-docs.deepseek.com/updates/', maxStalenessDays: 60 },
+  { id: 'openai_changelog', vendor: 'openai', type: 'markdown', parse: 'md-entries', level: 3, url: 'https://developers.openai.com/api/docs/changelog.md', page: 'https://developers.openai.com/api/docs/changelog', maxStalenessDays: 21 },
+  { id: 'claude_release_notes', vendor: 'anthropic', type: 'markdown', parse: 'md-date-bullets', level: 3, url: 'https://platform.claude.com/docs/en/release-notes/overview.md', page: 'https://platform.claude.com/docs/en/release-notes/overview', maxStalenessDays: 21 },
+  { id: 'gemini_changelog', vendor: 'google', type: 'markdown', parse: 'md-date-bullets', level: 2, url: 'https://ai.google.dev/gemini-api/docs/changelog.md.txt', page: 'https://ai.google.dev/gemini-api/docs/changelog', maxStalenessDays: 21 },
+  { id: 'xai_release_notes', vendor: 'xai', type: 'markdown', parse: 'md-entries', level: 3, url: 'https://docs.x.ai/developers/release-notes.md', page: 'https://docs.x.ai/developers/release-notes', maxStalenessDays: 45 },
+  { id: 'zai_release_notes', vendor: 'zhipu', type: 'markdown', parse: 'zai-updates', url: 'https://docs.z.ai/release-notes/new-released.md', page: 'https://docs.z.ai/release-notes/new-released', maxStalenessDays: 60 },
+  { id: 'deepseek_updates', vendor: 'deepseek', type: 'html', parse: 'deepseek-dates', url: 'https://api-docs.deepseek.com/updates/', page: 'https://api-docs.deepseek.com/updates', maxStalenessDays: 60 },
   { id: 'openai_news_rss', vendor: 'openai', type: 'rss', url: 'https://openai.com/news/rss.xml', maxStalenessDays: 7 },
   { id: 'deepmind_rss', vendor: 'google', type: 'rss', url: 'https://deepmind.google/blog/rss.xml', maxStalenessDays: 21 },
   { id: 'google_research_rss', vendor: 'google', type: 'rss', url: 'https://research.google/blog/rss/', maxStalenessDays: 21 },

@@ -1,0 +1,89 @@
+// Newest model repos from lab orgs on Hugging Face, diffed against a seen-set (docs/DESIGN.md
+// §4 stream 7, official). The full list (limit 100) is diffed rather than trusting createdAt:
+// labs create repos privately weeks ahead and flip them public on release day (Kimi-K3's
+// createdAt was a month early). Re-packagings (GGUF, MLX, quantized, abliterated) are dropped.
+// Each new repo's README is fetched (optional) for a cleaned snippet.
+
+import { stripHtml, truncate } from '../lib/text.mjs';
+
+const MAX_NEW_PER_ORG = 30; // a burst (Qwen created 14 repos in 15 s once) is one release family
+
+export function orgsOf(vendors) {
+  return Object.entries(vendors).flatMap(([vendor, v]) => v.hf.map((org) => ({ org, vendor })));
+}
+
+/**
+ * A model card as a short plain-text snippet: YAML front matter, HTML, images, badges and
+ * note/tip boxes removed; the intro prose plus the first markdown table (usually benchmarks).
+ */
+export function cleanReadme(md) {
+  const text = String(md ?? '')
+    .replace(/^﻿?---\r?\n[\s\S]*?\r?\n---\r?\n/, '') // YAML front matter
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][^\n]*\n(>[^\n]*\n?)*/gim, '') // admonition boxes
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '') // images and badges
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1'); // links -> their text
+  const lines = text.split(/\r?\n/);
+  const tableStart = lines.findIndex((l) => /^\s*\|.*\|\s*$/.test(l));
+  const table = [];
+  if (tableStart >= 0) for (let i = tableStart; i < lines.length && /^\s*\|/.test(lines[i]); i++) table.push(lines[i].trim());
+  const prose = lines.filter((l, i) => !(tableStart >= 0 && i >= tableStart && i < tableStart + table.length) && !/^\s*\|/.test(l))
+    .map((l) => l.replace(/^#+\s*/, '').replace(/[*_`]/g, '').trim())
+    .filter(Boolean)
+    .join(' ');
+  const intro = truncate(stripHtml(prose), 1200) ?? '';
+  const bench = table.filter((l) => !/^\|[\s:|-]+\|$/.test(l)).slice(0, 12).join(' / ');
+  return truncate([intro, bench && `Table: ${bench}`].filter(Boolean).join(' '), 2000) || null;
+}
+
+const labelSafe = (s) => s.replace(/[^A-Za-z0-9._-]/g, '_');
+
+export default {
+  name: 'hf_orgs',
+  async fetch(ctx) {
+    const orgs = orgsOf(ctx.vendors);
+    const lists = await Promise.all(orgs.map(({ org }) =>
+      ctx.http.get(`https://huggingface.co/api/models?author=${org}&sort=createdAt&direction=-1&limit=${ctx.conf.limit}`, { label: `hf_org_${org}`, as: 'json' })));
+    const recentCut = ctx.now.getTime() - ctx.bootstrapHours * 3600e3;
+    const notes = [];
+    const fresh = [];
+    let parsed = 0;
+    let newest = null;
+    let bootstrapped = 0;
+    orgs.forEach(({ org, vendor }, i) => {
+      const res = lists[i];
+      if (!res.ok || !Array.isArray(res.json)) return;
+      parsed += res.json.length;
+      const repos = res.json.filter((m) => m.id && !m.private && !ctx.repackRe.test(m.id));
+      for (const m of repos) if (m.createdAt && (!newest || m.createdAt > newest)) newest = m.createdAt;
+      const seen = ctx.seen(`hf_org:${org}`);
+      let add = repos.filter((m) => !seen.has(m.id));
+      if (seen.bootstrap) {
+        bootstrapped++;
+        add = add.filter((m) => new Date(m.createdAt).getTime() >= recentCut);
+      }
+      for (const m of res.json) if (m.id) seen.add(m.id); // repacks too, so they never resurface
+      if (add.length > MAX_NEW_PER_ORG) {
+        notes.push(`${org}: ${add.length} new repos; emitting the ${MAX_NEW_PER_ORG} newest`);
+        add = add.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, MAX_NEW_PER_ORG);
+      }
+      fresh.push(...add.map((m) => ({ m, org, vendor })));
+    });
+    if (bootstrapped) notes.push(`bootstrap for ${bootstrapped} orgs: only repos created in the last ${ctx.bootstrapHours} h are emitted`);
+
+    const readmes = await Promise.all(fresh.map(({ m }) =>
+      ctx.http.get(`https://huggingface.co/${m.id}/raw/main/README.md`, { label: `hf_readme_${labelSafe(m.id)}`, optional: true })));
+    const items = fresh.map(({ m, org, vendor }, i) => ({
+      id: `hf:${m.id}`,
+      official_kind: 'weights',
+      vendor,
+      title: m.id,
+      url: `https://huggingface.co/${m.id}`,
+      snippet: readmes[i].ok ? cleanReadme(readmes[i].body) : null,
+      model_ids: [m.id],
+      engagement: { likes: m.likes ?? 0, downloads: m.downloads ?? 0 },
+      extra: { org, created_at: m.createdAt ?? null, pipeline_tag: m.pipeline_tag ?? null, library_name: m.library_name ?? null },
+    }));
+    return { items, parsed, newest_entry_at: newest, notes };
+  },
+};

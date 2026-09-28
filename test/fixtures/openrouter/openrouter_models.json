@@ -1,0 +1,8 @@
+{"data":[
+ {"id":"openai/gpt-6-sol","canonical_slug":"openai/gpt-6-sol-20260922","hugging_face_id":"","name":"OpenAI: GPT-6 Sol","created":1790100720,"description":"GPT-6 Sol is OpenAI's new mid-tier frontier model.","context_length":1050000,"pricing":{"prompt":"0.000002","completion":"0.00001"}},
+ {"id":"openai/gpt-6-sol:batch","canonical_slug":"openai/gpt-6-sol-20260922","name":"OpenAI: GPT-6 Sol (batch)","created":1790100720},
+ {"id":"~openai/gpt-latest","canonical_slug":"openai/gpt-latest","name":"OpenAI: latest","created":1790100720},
+ {"id":"qwen/qwen3.8-27b","canonical_slug":"qwen/qwen3.8-27b-20260915","hugging_face_id":"Qwen/Qwen3.8-27B","name":"Qwen: Qwen3.8 27B","created":1789430400,"description":"Open weights."},
+ {"id":"cohere/command-a-plus","canonical_slug":"cohere/command-a-plus-05-2026","hugging_face_id":"","name":"Cohere: Command A+","created":1790100000,"description":"A May model newly listed."},
+ {"id":"stealth/space-bunny-alpha","canonical_slug":"stealth/space-bunny-alpha","name":"Space Bunny Alpha","created":1790175000,"description":"A stealth model."}
+]}

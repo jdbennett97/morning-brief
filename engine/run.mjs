@@ -7,6 +7,7 @@
 //   node engine/run.mjs --until fetch            stop after a stage
 //   --state <dir>      state to diff against (live default out/state; replay default: none = bootstrap)
 //   --no-state-write   don't save state after a live run
+//   --save-state       save state after a replay too (to replay recorded days in sequence)
 //   --now <iso>        override the clock (replay defaults to the recording time)
 
 import fs from 'node:fs';
@@ -28,6 +29,7 @@ const { values: opt } = parseArgs({
     until: { type: 'string' },
     state: { type: 'string' },
     'no-state-write': { type: 'boolean', default: false },
+    'save-state': { type: 'boolean', default: false },
     'no-llm': { type: 'boolean', default: true }, // accepted for forward compatibility; M0b has no LLM stages
     now: { type: 'string' },
   },
@@ -73,7 +75,7 @@ async function main() {
   }
 
   if (outputs.fetch && !outputs.report) printHealth(outputs.fetch);
-  if (!replay && stateDir && !opt['no-state-write']) saveState(state, stateDir);
+  if (stateDir && !opt['no-state-write'] && (!replay || opt['save-state'])) saveState(state, stateDir);
   console.log(`Outputs in ${outDir}`);
   return outputs.fetch?.health.some((h) => !h.ok) ? 2 : 0; // 2 = ran, but some sources failed
 }
