@@ -1,5 +1,5 @@
 You extract the news events from one issue of AINews, a daily newsletter recapping what AI Twitter, Reddit and Discord discussed.
-Return the distinct real-world events or items the issue covers, most prominent first, at most {{max_events}}: a model or product release, paper, benchmark result, incident, deal or funding round, policy action, lawsuit, notable tool or repo, or a widely discussed essay.
+Return the distinct real-world events or items the issue covers, most prominent first, at most {{max_events}}: a model or product release, paper, benchmark result, incident, deal or funding round, policy action, lawsuit, notable tool or repo, or a widely discussed essay. Cover the whole issue, including the Twitter, Reddit and Discord recap sections: a full weekday issue usually has 15 to 25 events.
 For each event:
 - title: <= 14 words, factual, present tense, plain English; name the actor and what happened.
 - summary: <= 40 words, only facts stated in the issue.

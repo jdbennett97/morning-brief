@@ -45,12 +45,13 @@ let seq = 0;
 const item = (f) => makeItem({ id: `x:${++seq}`, source: 'hn', family: 'community', title: 'T', url: `https://site${seq}.com/p`, engagement: { points: 30 }, ...f });
 const units = (items) => normalize(items).units;
 
-test('group: duplicates keep their first placement, unknown ids are ignored, missing units become singletons', () => {
+test('group: duplicates keep their first placement, unknown ids are ignored, unmentioned units are their own stories', () => {
   const us = units([item({ title: 'a' }), item({ title: 'b' }), item({ title: 'c' })]);
   const [a, b, c] = us.map((u) => u.uid);
   const r = checkGrouping({ stories: [{ units: [a, b, 'u999'], headline: 'AB' }, { units: [b], headline: 'B again' }], dropped: [] }, us);
   assert.deepEqual(r.stories.map((s) => s.unit_ids), [[a, b], [c]]);
-  assert.deepEqual([r.stats.duplicates, r.stats.unknown, r.stats.missing], [1, 1, 1]);
+  assert.deepEqual([r.stats.duplicates, r.stats.unknown, r.stats.singles], [1, 1, 1]);
+  assert.equal(r.stories[1].headline, 'c', 'a single keeps its title as the headline');
 });
 
 test('group: official, research and popular units are never dropped; continues must be a RECENT id', () => {
@@ -75,19 +76,16 @@ test('group: a story with more than 40 units is split back into its units', () =
   assert.equal(r.stats.split, 1);
 });
 
-test('group stage: a failed call makes every unit its own story and degrades the run; too many missing units retry once', async () => {
+test('group stage: a failed call makes every unit its own story and degrades the run; keeping every unit trips the keep-rate check', async () => {
   const items = [item({ title: 'a' }), item({ title: 'b' }), item({ title: 'c' })];
   const n = normalize(items);
   const ctx = { edition: '2026-09-25', state: { stories: {} } };
   const failed = await groupStage.run({ ...ctx, llm: fakeLlm(() => ({ error: 'HTTP 400: API key not valid.' })) }, { normalize: n });
   assert.equal(failed.stories.length, 3);
   assert.equal(failed.flags[0].code, 'group_fallback');
-  let calls = 0;
-  const retried = await groupStage.run({ ...ctx, llm: fakeLlm(() => (++calls === 1 ? { stories: [{ units: [n.units[0].uid], headline: 'a' }], dropped: [] } : { stories: n.units.map((u) => ({ units: [u.uid], headline: u.title })), dropped: [] })) }, { normalize: n });
-  assert.equal(calls, 2);
-  assert.equal(retried.stats.attempts, 2);
-  assert.equal(retried.flags.length, 1, 'keeping 100% of units trips the keep-rate check');
-  assert.equal(retried.flags[0].code, 'keep_rate');
+  const kept = await groupStage.run({ ...ctx, llm: fakeLlm(() => ({ stories: [], dropped: [] })) }, { normalize: n });
+  assert.equal(kept.stories.length, 3);
+  assert.deepEqual(kept.flags.map((x) => x.code), ['keep_rate'], 'keeping 100% of units is outside 40-90%');
 });
 
 test('group: RECENT lists stories shown before this edition within 14 days; official units come first in UNITS', () => {

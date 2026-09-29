@@ -1,15 +1,20 @@
 // Stage 4: group units into stories and screen out non-AI and promotional units (docs/DESIGN.md
-// §3.3), one bulk call. Code then checks the answer: every unit exactly once, official and
-// research units and popular units never dropped, `continues` only to a recently shown story,
-// no giant stories, and a sane keep rate. If the call fails, every unit becomes its own story
-// and the run is degraded.
+// §3.3), one bulk call. The answer lists only stories of 2+ units, single units that continue a
+// recently shown story, and drops; every unit it doesn't mention is its own story. (Asking the
+// bulk model to list all ~220 units lost a quarter of them on 9/25, so omission now means
+// "alone".) Code then checks the answer: each unit at most once, official, research and popular
+// units never dropped, `continues` only to a recently shown story, no giant stories, and a sane
+// keep rate. If the call fails, every unit becomes its own story and the run is degraded.
 
-import { GROUP } from '../config.mjs';
+import { GROUP, LLM } from '../config.mjs';
 import { BAND_RANK, evidence } from '../lib/popularity.mjs';
 import { promptSchema, promptText } from '../lib/prompts.mjs';
 import { truncate } from '../lib/text.mjs';
 
 const DAY_MS = 864e5;
+// A title that names AI outright can't be "not_ai" (the bulk model over-drops these; 9/25 replay).
+// Only a restore guard: a keyword filter would miss most AI stories, but a match is reliable.
+const AI_TERMS = /\b(A\.?I\.?|AGI|LLMs?|GPT[-\w.]*|ChatGPT|Claude|Gemini|Gemma|Llama|Qwen\w*|DeepSeek|Mistral|Grok|Copilot|OpenAI|Anthropic|DeepMind|Hugging ?Face|machine learning|neural|transformers?|agents?|agentic|chatbots?|subagents?|inference|RLHF|fine-?tun\w*)\b/i;
 const domainOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
 /** Stories shown in the last `days` days before this edition: [{ id, date, headline }]. */
@@ -42,7 +47,7 @@ export function unitLines(units, itemsById) {
 export function checkGrouping(answer, units, { bands = {}, recentIds = new Set() } = {}) {
   const byUid = new Map(units.map((u) => [u.uid, u]));
   const placed = new Set();
-  const stats = { duplicates: 0, unknown: 0, restored: 0, missing: 0, split: 0, bad_continues: 0 };
+  const stats = { duplicates: 0, unknown: 0, restored: 0, singles: 0, split: 0, bad_continues: 0 };
   const stories = [];
   for (const s of answer?.stories ?? []) {
     const ids = [];
@@ -67,13 +72,14 @@ export function checkGrouping(answer, units, { bands = {}, recentIds = new Set()
     if (!u) { stats.unknown++; continue; }
     if (placed.has(d.uid)) { stats.duplicates++; continue; }
     placed.add(d.uid);
-    const protectedUnit = u.official || u.families.includes('research') || BAND_RANK[bands[d.uid] ?? 'low'] >= BAND_RANK.medium;
+    const protectedUnit = u.official || u.families.includes('research') || BAND_RANK[bands[d.uid] ?? 'low'] >= BAND_RANK.medium
+      || (d.reason === 'not_ai' && AI_TERMS.test(u.title));
     if (protectedUnit) { stats.restored++; stories.push({ unit_ids: [d.uid], headline: u.title, orgs: [], models: [], continues: null, origin: 'restored' }); } else dropped.push({ uid: d.uid, reason: d.reason });
   }
-  for (const u of units) {
+  for (const u of units) { // not mentioned: its own story
     if (placed.has(u.uid)) continue;
-    stats.missing++;
-    stories.push({ unit_ids: [u.uid], headline: u.title, orgs: [], models: [], continues: null, origin: 'missing' });
+    stats.singles++;
+    stories.push({ unit_ids: [u.uid], headline: u.title, orgs: [], models: [], continues: null, origin: 'single' });
   }
   return { stories, dropped, stats };
 }
@@ -99,13 +105,10 @@ export default {
     const flags = [];
     let result = null;
     let error = null;
-    for (let attempt = 1; attempt <= 2 && units.length; attempt++) { // too many units missing: retry once
-      const res = await ctx.llm.call({ stage: 'group', role: 'bulk', system: promptText('group'), user, schema: promptSchema('group') });
-      if (!res.ok) { error = res.error; break; }
-      const checked = checkGrouping(res.json, units, { bands, recentIds });
-      checked.stats.attempts = attempt;
-      if (checked.stats.missing <= GROUP.retryMissingShare * units.length) { result = checked; break; }
-      error = `${checked.stats.missing} of ${units.length} units missing from the answer`;
+    if (units.length) {
+      const res = await ctx.llm.call({ stage: 'group', role: LLM.roles.group, thinkingLevel: LLM.thinking.group, system: promptText('group'), user, schema: promptSchema('group') });
+      if (res.ok) result = checkGrouping(res.json, units, { bands, recentIds });
+      else error = res.error;
     }
     if (!result && units.length) { // the call failed: every unit is its own story
       result = checkGrouping({ stories: [], dropped: [] }, units);

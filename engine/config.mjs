@@ -97,7 +97,10 @@ export const BOOTSTRAP_HOURS = 48;
 // AINews events, groups units and writes cards, and is the judge's backup.
 export const LLM = {
   models: { judge: 'gemini-3.8-flash', bulk: 'gemini-3.5-flash-lite' },
-  thinking: { judge: 'low', bulk: 'low' }, // always sent explicitly; the judge's level is measured in M0c
+  // Always sent explicitly. Measured on the 9/25 replay: Flash-Lite at `low` used no thinking and grouped
+  // by topic; `high` fixed most wrong merges (30 s). Extraction at `medium` found 15 events, not 8.
+  thinking: { judge: 'low', bulk: 'low', group: 'high', extract: 'medium' },
+  roles: { group: 'bulk' }, // which model groups
   timeoutMs: { judge: 240_000, bulk: 150_000 },
   maxCallsPerRun: 30,
   maxTokensPerRun: { input: 250_000, output: 80_000 },
@@ -113,7 +116,7 @@ export const PROFILE_PATH = 'interests.md'; // Strong / Some / Avoid / Tone line
 export const AINEWS = { maxEvents: 25 };
 
 // Group and screen (§3.3).
-export const GROUP = { maxStoryUnits: 40, keepRate: [0.4, 0.9], retryMissingShare: 0.15, recentDays: 14 };
+export const GROUP = { maxStoryUnits: 40, keepRate: [0.4, 0.9], recentDays: 14 };
 
 // Popularity evidence (§3.4): v1 thresholds fitted to 9/24; refit after 14 days of logs.
 export const POPULARITY = {

@@ -84,15 +84,19 @@ export default {
     const results = new Map();
     let backupUsed = false;
     const modelVersions = new Set();
-    // Judge `ids` with `role`; split on truncation or timeout (depth <= 2); returns an error or null.
+    // Judge `ids` with `role`. A truncated, timed-out or dropped call is split in half (depth <= 2),
+    // since shorter answers fail less; both halves are tried. Returns an error or null.
+    const SPLIT = /^(max_tokens|timeout|network:)/;
     const judgeIds = async (ids, role, depth = 0) => {
       if (!ids.length) return null;
       const res = await ctx.llm.call({ stage: 'judge', role, system, user: userFor(ids), schema, maxOutputTokens: 65_536 });
       calls.push({ role, n: ids.length, ok: res.ok, error: res.error });
-      if (res.entry.model_version) modelVersions.add(res.entry.model_version);
-      if (!res.ok && (res.error === 'max_tokens' || res.error.startsWith('timeout')) && depth < 2 && ids.length > 1) {
+      if (res.ok && res.entry.model_version) modelVersions.add(res.entry.model_version);
+      if (!res.ok && SPLIT.test(res.error) && depth < 2 && ids.length > 1) {
         const half = Math.ceil(ids.length / 2);
-        return (await judgeIds(ids.slice(0, half), role, depth + 1)) ?? judgeIds(ids.slice(half), role, depth + 1);
+        const first = await judgeIds(ids.slice(0, half), role, depth + 1);
+        const second = await judgeIds(ids.slice(half), role, depth + 1);
+        return first ?? second;
       }
       if (!res.ok) return res.error;
       const checked = checkJudged(res.json, new Map(ids.map((sid) => [sid, blocks.get(sid)])), profile.interests);
@@ -100,17 +104,18 @@ export default {
       return null;
     };
     const chunkSize = Math.ceil(sids.size / JUDGE.chunks) || 1;
-    const chunks = [];
-    for (let i = 0; i < sids.size; i += chunkSize) chunks.push([...sids.keys()].slice(i, i + chunkSize));
+    const chunksOf = (list) => { const out = []; for (let i = 0; i < list.length; i += chunkSize) out.push(list.slice(i, i + chunkSize)); return out; };
+    const pending = () => [...sids.keys()].filter((sid) => !results.has(sid));
 
-    let errors = await Promise.all(chunks.map((c) => judgeIds(c, 'judge')));
-    let missing = [...sids.keys()].filter((sid) => !results.has(sid));
-    if (missing.length && errors.every((e) => !e)) { await judgeIds(missing, 'judge'); missing = [...sids.keys()].filter((sid) => !results.has(sid)); } // retry missing ids once
+    const errors = await Promise.all(chunksOf([...sids.keys()]).map((c) => judgeIds(c, 'judge')));
+    let missing = pending();
+    if (missing.length && errors.every((e) => !e)) { await judgeIds(missing, 'judge'); missing = pending(); } // retry missing ids once
     let error = errors.find(Boolean) ?? null;
-    if (missing.length && error) { // the judge failed: the backup model judges what's left
+    if (missing.length && error) { // the judge failed: the backup model judges what's left, in the same chunks
       backupUsed = true;
-      const backupError = await judgeIds(missing, 'bulk');
-      missing = [...sids.keys()].filter((sid) => !results.has(sid));
+      const backupErrors = await Promise.all(chunksOf(missing).map((c) => judgeIds(c, 'bulk')));
+      missing = pending();
+      const backupError = backupErrors.find(Boolean);
       error = backupError ? `${error}; backup: ${backupError}` : error;
     }
 
@@ -122,7 +127,7 @@ export default {
     return {
       judged,
       unjudged: failed ? [] : missing.map((sid) => sids.get(sid).story_id),
-      judge_version: `j1:${LLM.models.judge}:${[...modelVersions].sort().join('+') || 'none'}:${version}`,
+      judge_version: `j1:${backupUsed ? `${LLM.models.judge}+backup` : LLM.models.judge}:${[...modelVersions].sort().join('+') || 'none'}:${version}`,
       backup_used: backupUsed, failed, error, calls,
       notices: flags.map((f) => ({ source: 'judge', level: 'warn', code: f.code, text: f.text })),
       flags,

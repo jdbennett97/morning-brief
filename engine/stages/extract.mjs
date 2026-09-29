@@ -3,7 +3,7 @@
 // really appears in the issue. Each event becomes a `social` item; its links become its URL
 // and aliases, so it merges with other items about the same thing.
 
-import { AINEWS } from '../config.mjs';
+import { AINEWS, LLM } from '../config.mjs';
 import { makeItem } from '../lib/item.mjs';
 import { fill, promptSchema, promptText } from '../lib/prompts.mjs';
 import { truncate } from '../lib/text.mjs';
@@ -12,7 +12,7 @@ import { truncate } from '../lib/text.mjs';
 export async function extractIssue(llm, issue) {
   const links = issue.extra.links ?? [];
   const res = await llm.call({
-    stage: 'extract', role: 'bulk',
+    stage: 'extract', role: 'bulk', thinkingLevel: LLM.thinking.extract,
     system: fill(promptText('ainews'), { max_events: AINEWS.maxEvents }),
     user: `ISSUE: ${issue.title} (${issue.published_at?.slice(0, 10) ?? 'undated'})\n\n${issue.extra.text ?? ''}`,
     schema: promptSchema('ainews'),

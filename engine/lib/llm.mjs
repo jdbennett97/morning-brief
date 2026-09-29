@@ -74,7 +74,8 @@ export function createLlm({ apiKey, dir = null, conf = LLM, fetchImpl = fetch, s
         if (status === 200) break;
         error = `HTTP ${status}: ${String(json?.error?.message ?? '').slice(0, 200)}`;
       } catch (e) {
-        error = e.name === 'TimeoutError' ? `timeout after ${timeoutMs / 1000} s` : `network: ${e.message}`;
+        const cause = e.cause ? ` (${[e.cause.code, e.cause.message].filter(Boolean).join(': ')})` : '';
+        error = e.name === 'TimeoutError' ? `timeout after ${timeoutMs / 1000} s` : `network: ${e.message}${cause}`;
       }
       const quota = status === 429 ? dailyQuota(json) : null;
       if (quota) { error = `quota_exhausted (${quota}); daily quotas reset at midnight Pacific`; break; }
@@ -95,21 +96,20 @@ export function createLlm({ apiKey, dir = null, conf = LLM, fetchImpl = fetch, s
     totals.output += entry.output_tokens + entry.thinking_tokens;
     const price = conf.paidPrices?.[model];
     if (price) entry.paid_cost_usd = Number(((entry.input_tokens * price[0] + (entry.output_tokens + entry.thinking_tokens) * price[1]) / 1e6).toFixed(5));
-    if (dir) {
-      const file = path.join(dir, `${String(++seq).padStart(2, '0')}-${stage}.json`);
-      fs.writeFileSync(file, JSON.stringify({ model, generationConfig, system, user, response: json, entry }, null, 1));
-    }
-    if (error) return fail(error);
-
     const cand = json?.candidates?.[0];
-    entry.finish = cand?.finishReason ?? json?.promptFeedback?.blockReason ?? null;
-    if (entry.finish === 'MAX_TOKENS') return fail('max_tokens');
-    if (entry.finish !== 'STOP') return fail(`finish_${entry.finish ?? 'missing'}`);
+    if (!error) entry.finish = cand?.finishReason ?? json?.promptFeedback?.blockReason ?? null;
+    const record = (r) => {
+      if (dir) fs.writeFileSync(path.join(dir, `${String(++seq).padStart(2, '0')}-${stage}.json`), JSON.stringify({ model, generationConfig, system, user, response: json, entry }, null, 1));
+      return r;
+    };
+    if (error) return record(fail(error));
+    if (entry.finish === 'MAX_TOKENS') return record(fail('max_tokens'));
+    if (entry.finish !== 'STOP') return record(fail(`finish_${entry.finish ?? 'missing'}`));
     const text = (cand.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join('');
     try {
-      return { ok: true, json: JSON.parse(text), error: null, entry };
+      return record({ ok: true, json: JSON.parse(text), error: null, entry });
     } catch (e) {
-      return fail(`bad_json: ${e.message}`);
+      return record(fail(`bad_json: ${e.message}`));
     }
   }
 
