@@ -15,6 +15,7 @@
 //   --save-state       save state after a replay too (to replay recorded days in sequence)
 //   --now <iso>        override the clock (replay defaults to the recording time)
 //   --backup-judge     rank with the backup model only, sparing the judge model's daily quota (label batches)
+//   --no-taste         judge without your ratings of similar stories (data/labels), to compare
 // State is saved only by a run that didn't fail, ran fetch itself (not --from) and got as far as
 // remember, so a run that stops early can't mark releases seen without remembering what it showed
 // (a --no-llm run saves once normalize is done).
@@ -30,6 +31,7 @@ import { createLlm } from './lib/llm.mjs';
 import { loadProfile } from './lib/profile.mjs';
 import { loadState, saveState } from './lib/state.mjs';
 import { runStatus } from './lib/status.mjs';
+import { loadLabels } from './lib/taste.mjs';
 import { editionDate, windowStart } from './lib/time.mjs';
 
 const STAGES = ['fetch', 'extract', 'normalize', 'group', 'assemble', 'judge', 'select', 'cards', 'remember', 'report'];
@@ -50,6 +52,7 @@ const { values: opt } = parseArgs({
     'no-llm': { type: 'boolean', default: false },
     now: { type: 'string' },
     'backup-judge': { type: 'boolean', default: false },
+    'no-taste': { type: 'boolean', default: false },
   },
 });
 
@@ -87,6 +90,8 @@ async function main() {
     profile: opt['no-llm'] ? null : loadProfile(PROFILE_PATH),
     only: opt.only ? opt.only.split(',').map((s) => s.trim()) : null,
     backupJudge: opt['backup-judge'],
+    labels: opt['no-llm'] ? [] : loadLabels(),
+    noTaste: opt['no-taste'],
   };
   console.log(`Edition ${edition} · ${replay ? `replay of ${opt.replay}` : 'live'} · window from ${ctx.since.toISOString()}${opt.from ? ` · from ${opt.from}` : ''}`);
 

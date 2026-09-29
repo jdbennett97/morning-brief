@@ -4,11 +4,14 @@
 // (missing ids retried once), valid scores and member ids. A truncated, timed-out or dropped
 // chunk is split in half. Whatever the judge model leaves unscored (it failed, or left ids out
 // twice) goes to the backup model, and the run is degraded; if nothing is scored at all, the
-// judge has failed (and select falls back to confirmed releases only).
+// judge has failed (and select falls back to confirmed releases only). With labels from earlier
+// days, each chunk's USER TASTE EXAMPLES list your ratings of the stories most like its stories
+// (lib/taste.mjs, D8); --no-taste leaves them out.
 
 import { JUDGE, LLM, PROFILE_PATH, VENDORS } from '../config.mjs';
 import { loadProfile, profileText } from '../lib/profile.mjs';
 import { anchorsText, fill, promptSchema, promptText, shortHash } from '../lib/prompts.mjs';
+import { similarRatings, textOfStory } from '../lib/taste.mjs';
 import { truncate } from '../lib/text.mjs';
 
 const TIER1 = Object.entries(VENDORS).filter(([, v]) => v.tier1).map(([k]) => k);
@@ -98,8 +101,16 @@ export default {
     // `window_since` lets the release backtest judge several days' stories in one call, each against its own window.
     const blocks = new Map([...sids].map(([sid, s]) => [sid, storyBlock(s, sid, s.window_since ?? ctx.since.toISOString())]));
     const windowH = Math.round((ctx.now - ctx.since) / 3600e3);
+    const taste = ctx.noTaste || !ctx.labels?.length ? { lines: new Map(), pool: 0, error: null }
+      : await similarRatings(ctx.llm, stories.map(textOfStory), ctx.labels, ctx.edition);
+    const sidList = [...sids.keys()];
+    const tasteOf = new Map([...taste.lines].map(([i, line]) => [sidList[i], line]));
+    const examples = (ids) => {
+      const lines = ids.filter((sid) => tasteOf.has(sid)).map((sid) => `[${sid}] ${tasteOf.get(sid)}`);
+      return lines.length ? `your ratings (must > want > meh > no) of the past stories most like these:\n${lines.join('\n')}` : '(none yet)';
+    };
     const userFor = (ids) => fill(promptText('judge.user'), {
-      date: ctx.edition, window_h: windowH, profile: profileText(profile), examples: '(none yet)',
+      date: ctx.edition, window_h: windowH, profile: profileText(profile), examples: examples(ids),
       n: ids.length, stories: ids.map((sid) => blocks.get(sid).text).join('\n\n'),
     });
 
@@ -170,7 +181,8 @@ export default {
     return {
       judged,
       unjudged: failed ? [] : missing.map((sid) => sids.get(sid).story_id),
-      judge_version: `j1:${backupUsed ? `${LLM.models.judge}+backup` : LLM.models.judge}:${thinking}:${[...modelVersions].sort().join('+') || 'none'}:${version}`,
+      judge_version: `j1:${backupUsed ? `${LLM.models.judge}+backup` : LLM.models.judge}:${thinking}:${[...modelVersions].sort().join('+') || 'none'}:${version}${tasteOf.size ? '+taste' : ''}`,
+      taste: { labels: taste.pool, stories: tasteOf.size, error: taste.error },
       backup_used: backupUsed, judged_by_backup: byBackup, failed, error, calls, checks,
       notices: flags.map((f) => ({ source: 'judge', level: 'warn', code: f.code, text: f.text })),
       flags,

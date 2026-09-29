@@ -38,12 +38,18 @@ export function fakeHttp(bodies) {
 /**
  * A fake LLM client with the real client's interface. `handler(req)` returns the parsed JSON
  * answer, or { error } to fail the call. Calls are logged on `.log` and `.requests`.
+ * embed() answers each text with `vectorOf(text)` and logs the texts on `.embeds`.
  */
-export function fakeLlm(handler) {
+export function fakeLlm(handler, vectorOf = () => [1, 0]) {
   const log = [];
   const requests = [];
+  const embeds = [];
   return {
-    log, requests, totals: {},
+    log, requests, embeds, totals: {},
+    async embed({ texts }) {
+      embeds.push(texts);
+      return { ok: true, vectors: texts.map(vectorOf), error: null, entry: {} };
+    },
     async call(req) {
       requests.push(req);
       const entry = { stage: req.stage, model: req.role, ms: 0, attempts: 1, input_tokens: 0, output_tokens: 0, thinking_tokens: 0, finish: 'STOP', model_version: 'fake', error: null, paid_cost_usd: null };

@@ -28,6 +28,7 @@ const short = (s, n = 90) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 function cause(miss, p, label) {
   const r = label.reasons ?? [];
   if (!miss) {
+    if (label.blocked) return "a link you couldn't open (outlet)";
     if (r.includes('old_news')) return 'old news (memory / stale-release rule)';
     if (r.includes('not_topic')) return 'relevance (profile)';
     if (r.includes('not_important')) return 'importance (judge)';

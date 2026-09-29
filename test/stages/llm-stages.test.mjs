@@ -198,6 +198,23 @@ test('judge: --backup-judge ranks with the backup model only, never calling the 
   assert.equal(out.error, null);
 });
 
+test('judge: each chunk lists your ratings of the stories most like its stories; --no-taste leaves them out', async () => {
+  const labels = [{ day: '2026-09-24', sid: 'x', label: 'want', title: 'Headline a, yesterday', text: 'Headline a' }];
+  const vectorOf = (t) => (/Headline a/.test(t) ? [1, 0] : [0, 1]);
+  const llm = fakeLlm((req) => answer(sidsIn(req.user)), vectorOf);
+  const out = await judgeStage.run({ ...jctx(llm), labels }, { assemble: { stories: ['a', 'b'].map(story) } });
+  const prompts = llm.requests.map((r) => r.user).join('\n');
+  assert.match(prompts, /USER TASTE EXAMPLES \(relevance only\): your ratings \(must > want > meh > no\) of the past stories most like these:\n\[S0\d\] want "Headline a, yesterday" \(09-24\)/);
+  assert.equal(prompts.match(/want "Headline a/g).length, 1, 'only story a has a similar label');
+  assert.deepEqual(out.taste, { labels: 1, stories: 1, error: null });
+  assert.match(out.judge_version, /\+taste$/);
+  const off = fakeLlm((req) => answer(sidsIn(req.user)), vectorOf);
+  const plain = await judgeStage.run({ ...jctx(off), labels, noTaste: true }, { assemble: { stories: ['a', 'b'].map(story) } });
+  assert.equal(off.embeds.length, 0);
+  assert.match(off.requests[0].user, /USER TASTE EXAMPLES \(relevance only\): \(none yet\)/);
+  assert.doesNotMatch(plain.judge_version, /taste/);
+});
+
 test('checkJudged rejects unknown ids, duplicates and invalid scores; unknown interests become none', () => {
   const blocks = new Map([['S01', { members: [{ id: 'x' }] }], ['S02', { members: [{ id: 'y' }] }]]);
   const a = answer(['S01', 'S01', 'S09']);

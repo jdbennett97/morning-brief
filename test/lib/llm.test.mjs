@@ -137,6 +137,33 @@ test('the token caps are checked before sending, with an input estimate and the 
   assert.equal(fetch.seen.length, 0);
 });
 
+test('embed: the key goes in a header, texts go in batches in order, a per-minute 429 waits, a daily quota stops', async () => {
+  const vec = (n) => ({ embeddings: Array.from({ length: n }, (_, i) => ({ values: [i, 1] })) });
+  const perMinute = err(429, { details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '38s' }] });
+  const conf = { ...LLM, embed: { ...LLM.embed, batch: 50, perMinute: 100 } };
+  const fetch = fakeFetch([{ status: 200, body: vec(50) }, perMinute, { status: 200, body: vec(50) }, { status: 200, body: vec(20) }]);
+  const waits = [];
+  const llm = createLlm({ apiKey: KEY, conf, fetchImpl: fetch, sleep: async (ms) => { waits.push(ms); } });
+  const r = await llm.embed({ stage: 'taste', texts: Array.from({ length: 120 }, (_, i) => `t${i}`), model: 'gemini-embedding-2', dims: 256 });
+  assert.equal(r.ok, true);
+  assert.equal(r.vectors.length, 120);
+  assert.deepEqual(r.vectors[100], [0, 1]);
+  assert.equal(fetch.seen.length, 4);
+  assert.equal(waits[0], 38_000, 'the 429 waits as RetryInfo says');
+  assert.equal(waits.length, 3, 'then the retry and the last batch each wait for room in the minute (failed texts count)');
+  assert.match(fetch.seen[0].url, /models\/gemini-embedding-2:batchEmbedContents$/);
+  assert.equal(fetch.seen[0].init.headers['x-goog-api-key'], KEY);
+  assert.equal(fetch.seen[0].body.requests.length, 50);
+  assert.equal(fetch.seen[0].body.requests[0].outputDimensionality, 256);
+  const daily = err(429, { details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'EmbedContentRequestsPerDayPerUserPerProjectPerModel-FreeTier', quotaValue: '1000' }] }] });
+  const once = fakeFetch([daily]);
+  const q = await createLlm({ apiKey: KEY, fetchImpl: once, sleep: async () => {} }).embed({ stage: 'taste', texts: ['a'] });
+  assert.match(q.error, /^quota_exhausted \(EmbedContentRequestsPerDay/);
+  assert.equal(once.seen.length, 1);
+  const bad = await createLlm({ apiKey: KEY, fetchImpl: fakeFetch([err(400)]), sleep: async () => {} }).embed({ stage: 'taste', texts: ['a'] });
+  assert.match(bad.error, /^HTTP 400/);
+});
+
 test('record numbers continue after the records already in the folder', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-'));
   fs.writeFileSync(path.join(dir, '03-group.json'), '{}');
