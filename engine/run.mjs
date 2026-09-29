@@ -16,6 +16,8 @@
 //   --now <iso>        override the clock (replay defaults to the recording time)
 //   --backup-judge     rank with the backup model only, sparing the judge model's daily quota (label batches)
 //   --no-taste         judge without your ratings of similar stories (data/labels), to compare
+//   --judge-model <id> judge with another model, with the judge's request cap: a Gemini id (gemini-3.7-flash)
+//                      or an Azure deployment (azure:gpt-6-sol; needs AZURE_OPENAI_ENDPOINT and _API_KEY in .env)
 // State is saved only by a run that didn't fail, ran fetch itself (not --from) and got as far as
 // remember, so a run that stops early can't mark releases seen without remembering what it showed
 // (a --no-llm run saves once normalize is done).
@@ -25,7 +27,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { HTTP, PROFILE_PATH, UA } from './config.mjs';
+import { HTTP, LLM, PROFILE_PATH, UA } from './config.mjs';
 import { createHttp } from './lib/http.mjs';
 import { createLlm } from './lib/llm.mjs';
 import { loadProfile } from './lib/profile.mjs';
@@ -53,6 +55,7 @@ const { values: opt } = parseArgs({
     now: { type: 'string' },
     'backup-judge': { type: 'boolean', default: false },
     'no-taste': { type: 'boolean', default: false },
+    'judge-model': { type: 'string' },
   },
 });
 
@@ -83,7 +86,13 @@ async function main() {
   const state = loadState(stateDir);
   const http = createHttp({ mode: replay ? 'replay' : 'live', dir: replay ? opt.replay : path.join(outDir, 'http'), userAgent: UA, ...HTTP });
   if (!replay && !opt.from) fs.writeFileSync(path.join(outDir, 'http', 'run.json'), JSON.stringify({ at: now.toISOString() }));
-  const llm = opt['no-llm'] ? null : createLlm({ apiKey: process.env.GEMINI_API_KEY, dir: path.join(outDir, 'llm') });
+  if (opt['judge-model']) {
+    LLM.maxRequestsPerRun[opt['judge-model']] ??= LLM.maxRequestsPerRun[LLM.models.judge];
+    LLM.models.judge = opt['judge-model'];
+  }
+  const llm = opt['no-llm'] ? null : createLlm({
+    apiKey: process.env.GEMINI_API_KEY, azure: { endpoint: process.env.AZURE_OPENAI_ENDPOINT, apiKey: process.env.AZURE_OPENAI_API_KEY }, dir: path.join(outDir, 'llm'),
+  });
 
   const ctx = {
     edition, now, since: windowStart(now, null), replay, outDir, http, llm, state,

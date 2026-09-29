@@ -17,7 +17,7 @@ function fakeFetch(responses) {
     seen.push({ url, init, body: JSON.parse(init.body) });
     const r = responses[Math.min(seen.length - 1, responses.length - 1)];
     if (r instanceof Error) throw r;
-    return { status: r.status, json: async () => r.body };
+    return { status: r.status, json: async () => r.body, headers: { get: (h) => r.headers?.[h] ?? null } };
   };
   f.seen = seen;
   return f;
@@ -162,6 +162,51 @@ test('embed: the key goes in a header, texts go in batches in order, a per-minut
   assert.equal(once.seen.length, 1);
   const bad = await createLlm({ apiKey: KEY, fetchImpl: fakeFetch([err(400)]), sleep: async () => {} }).embed({ stage: 'taste', texts: ['a'] });
   assert.match(bad.error, /^HTTP 400/);
+});
+
+// ---- Azure OpenAI (azure:<deployment>) ------------------------------------------------------
+
+const AZ = { endpoint: 'https://res.openai.azure.com/', apiKey: 'azure-key-not-real' };
+const azureOk = (text, extra = {}) => ({ status: 200, body: {
+  id: 'resp_1', model: 'gpt-6-sol-2026-09-22', status: 'completed',
+  output: [{ type: 'reasoning', summary: [] }, { type: 'message', content: [{ type: 'output_text', text }] }],
+  usage: { input_tokens: 100, input_tokens_details: { cached_tokens: 10 }, output_tokens: 50, output_tokens_details: { reasoning_tokens: 30 } }, ...extra } });
+
+test('azure: the Responses API with strict json_schema and reasoning effort; the key only in the api-key header', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-'));
+  const fetch = fakeFetch([azureOk('{"a":1}')]);
+  const conf = { ...LLM, paidPrices: { 'azure:gpt-6-sol': [2, 10] } };
+  const r = await createLlm({ apiKey: KEY, azure: AZ, dir, conf, fetchImpl: fetch }).call({ ...req, model: 'azure:gpt-6-sol', schema: { type: 'object', properties: {} }, thinkingLevel: 'low', maxOutputTokens: 4000 });
+  assert.deepEqual(r.json, { a: 1 });
+  const s = fetch.seen[0];
+  assert.equal(s.url, 'https://res.openai.azure.com/openai/v1/responses');
+  assert.equal(s.init.headers['api-key'], AZ.apiKey);
+  assert.equal(s.init.headers['x-goog-api-key'], undefined);
+  assert.deepEqual(s.body.text.format, { type: 'json_schema', name: 'test', schema: { type: 'object', properties: {} }, strict: true });
+  assert.deepEqual([s.body.model, s.body.instructions, s.body.input, s.body.reasoning.effort, s.body.max_output_tokens, s.body.store], ['gpt-6-sol', 'sys', 'hi', 'low', 4000, false]);
+  assert.deepEqual([r.entry.input_tokens, r.entry.output_tokens, r.entry.thinking_tokens, r.entry.cached_tokens], [100, 20, 30, 10]);
+  assert.equal(r.entry.cost_usd, 0.0007, 'Azure calls are billed: 100 x $2/M + 50 x $10/M');
+  assert.equal(r.entry.model_version, 'gpt-6-sol-2026-09-22');
+  const rec = fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8');
+  assert.ok(!rec.includes(AZ.apiKey) && !rec.includes(KEY));
+  assert.equal(JSON.parse(rec).requestConfig.text.format.strict, true);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('azure: a 429 waits for retry-after-ms; incomplete answers and refusals fail; no endpoint fails without sending', async () => {
+  const waits = [];
+  const fetch = fakeFetch([{ status: 429, headers: { 'retry-after-ms': '1500' }, body: { error: { code: '429', message: 'Rate limit' } } }, azureOk('{}')]);
+  const r = await createLlm({ azure: AZ, fetchImpl: fetch, sleep: async (ms) => { waits.push(ms); } }).call({ ...req, model: 'azure:gpt-6-sol' });
+  assert.equal(r.ok, true);
+  assert.deepEqual(waits, [1500]);
+  const cut = await createLlm({ azure: AZ, fetchImpl: fakeFetch([azureOk('{"a"', { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } })]) }).call({ ...req, model: 'azure:gpt-6-sol' });
+  assert.equal(cut.error, 'max_tokens');
+  const refused = azureOk('');
+  refused.body.output[1].content = [{ type: 'refusal', refusal: 'no' }];
+  assert.equal((await createLlm({ azure: AZ, fetchImpl: fakeFetch([refused]) }).call({ ...req, model: 'azure:gpt-6-sol' })).error, 'finish_REFUSAL');
+  const none = fakeFetch([azureOk('{}')]);
+  assert.match((await createLlm({ apiKey: KEY, fetchImpl: none }).call({ ...req, model: 'azure:gpt-6-sol' })).error, /^no_api_key: set AZURE_OPENAI_ENDPOINT/);
+  assert.equal(none.seen.length, 0);
 });
 
 test('record numbers continue after the records already in the folder', async () => {

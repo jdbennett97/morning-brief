@@ -1,7 +1,9 @@
 // LLM calls through the Gemini API's generateContent (docs/DESIGN.md §7.4, confirmed by the M0a
-// preflight). One small interface, so a paid provider can be added as a second adapter later.
+// preflight), or, for a model named `azure:<deployment>`, Azure OpenAI's Responses API (strict
+// json_schema, reasoning effort = the thinking level). One small interface for both.
 //
-// - The key goes in the x-goog-api-key header, never in a URL, a log or a recording.
+// - The key goes in the x-goog-api-key (Gemini) or api-key (Azure) header, never in a URL, a log
+//   or a recording.
 // - JSON output is enforced with responseJsonSchema; thinkingLevel is always sent; temperature
 //   stays at Gemini's default (Google advises against lowering it for Gemini 3.x).
 // - 429/500/503/504 and network errors are retried with backoff (honoring RetryInfo). A used-up
@@ -19,6 +21,7 @@ import path from 'node:path';
 import { LLM } from '../config.mjs';
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const AZURE = 'azure:'; // model ids like azure:gpt-6-sol name an Azure OpenAI deployment
 const RETRY_STATUS = new Set([429, 500, 503, 504]);
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -39,7 +42,59 @@ function retryDelayS(json) {
   return null;
 }
 
-export function createLlm({ apiKey, dir = null, conf = LLM, fetchImpl = fetch, sleep = defaultSleep } = {}) {
+/** A 429's retry-after-ms or retry-after header (Azure), in seconds, else null. */
+function headerDelayS(headers) {
+  const ms = Number(headers?.get?.('retry-after-ms'));
+  if (ms > 0) return ms / 1000;
+  const s = Number(headers?.get?.('retry-after'));
+  return s > 0 ? s : null;
+}
+
+/** Gemini generateContent: the answer's text, tokens and finish reason in one shape. */
+function readGemini(json) {
+  const usage = json?.usageMetadata ?? {};
+  const cand = json?.candidates?.[0];
+  return {
+    input: usage.promptTokenCount ?? 0, output: usage.candidatesTokenCount ?? 0, thinking: usage.thoughtsTokenCount ?? 0, cached: usage.cachedContentTokenCount ?? 0,
+    modelVersion: json?.modelVersion ?? null, responseId: json?.responseId ?? null,
+    finish: cand?.finishReason ?? json?.promptFeedback?.blockReason ?? null,
+    text: (cand?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join(''),
+  };
+}
+
+/** Azure OpenAI Responses API: the same shape. Reasoning tokens count as thinking; a refusal is a finish reason. */
+function readAzure(json) {
+  const usage = json?.usage ?? {};
+  const reasoning = usage.output_tokens_details?.reasoning_tokens ?? 0;
+  const content = (json?.output ?? []).filter((o) => o.type === 'message').flatMap((o) => o.content ?? []);
+  const incomplete = json?.incomplete_details?.reason;
+  return {
+    input: usage.input_tokens ?? 0, output: Math.max(0, (usage.output_tokens ?? 0) - reasoning), thinking: reasoning, cached: usage.input_tokens_details?.cached_tokens ?? 0,
+    modelVersion: json?.model ?? null, responseId: json?.id ?? null,
+    finish: json?.status === 'completed' ? (content.some((c) => c.type === 'refusal') ? 'REFUSAL' : 'STOP') : incomplete === 'max_output_tokens' ? 'MAX_TOKENS' : incomplete ?? json?.status ?? null,
+    text: content.filter((c) => c.type === 'output_text').map((c) => c.text ?? '').join(''),
+  };
+}
+
+/**
+ * `azure`: { endpoint, apiKey } for models named `azure:<deployment>` (Azure OpenAI v1 Responses
+ * API, strict json_schema; the key goes in the api-key header). Every other model is Gemini.
+ */
+export function createLlm({ apiKey, azure = null, dir = null, conf = LLM, fetchImpl = fetch, sleep = defaultSleep } = {}) {
+  const geminiRequest = ({ model, system, user, schema, thinkingLevel, maxOutputTokens }) => {
+    const generationConfig = { responseMimeType: 'application/json', responseJsonSchema: schema, thinkingConfig: { thinkingLevel }, maxOutputTokens };
+    return {
+      url: `${BASE}/models/${model}:generateContent`, headers: { 'x-goog-api-key': apiKey, 'content-type': 'application/json' },
+      body: { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig }, config: { generationConfig },
+    };
+  };
+  const azureRequest = ({ model, stage, system, user, schema, thinkingLevel, maxOutputTokens }) => {
+    const requestConfig = { text: { format: { type: 'json_schema', name: stage, schema, strict: true } }, reasoning: { effort: thinkingLevel }, max_output_tokens: maxOutputTokens, store: false };
+    return {
+      url: `${azure.endpoint.replace(/\/+$/, '')}/openai/v1/responses`, headers: { 'api-key': azure.apiKey, 'content-type': 'application/json' },
+      body: { model: model.slice(AZURE.length), instructions: system, input: user, ...requestConfig }, config: { requestConfig },
+    };
+  };
   const log = [];
   const totals = { calls: 0, input: 0, output: 0, reserved: 0, requests: {} };
   const exhausted = new Map(); // model -> its daily-quota error, once one call has seen it
@@ -59,7 +114,8 @@ export function createLlm({ apiKey, dir = null, conf = LLM, fetchImpl = fetch, s
     const entry = { stage, model, ms: 0, attempts: 0, tries: [], input_tokens: 0, output_tokens: 0, thinking_tokens: 0, cached_tokens: 0, finish: null, model_version: null, response_id: null, error: null, cost_usd: 0, paid_cost_usd: null };
     log.push(entry);
     const fail = (error) => { entry.error = error; return { ok: false, json: null, error, entry }; };
-    if (!apiKey) return fail('no_api_key: set GEMINI_API_KEY in .env');
+    const onAzure = model.startsWith(AZURE);
+    if (onAzure ? !(azure?.endpoint && azure?.apiKey) : !apiKey) return fail(onAzure ? 'no_api_key: set AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY in .env' : 'no_api_key: set GEMINI_API_KEY in .env');
     if (exhausted.has(model)) return fail(exhausted.get(model));
     if (totals.calls >= conf.maxCallsPerRun) return fail(`cap_calls (${conf.maxCallsPerRun} per run)`);
     const estimateIn = Math.ceil((system.length + user.length) / 3); // about 3.8 characters per token measured; err high
@@ -67,8 +123,7 @@ export function createLlm({ apiKey, dir = null, conf = LLM, fetchImpl = fetch, s
     totals.calls++;
     totals.reserved += expectOutputTokens; // calls in flight count against the output cap
 
-    const generationConfig = { responseMimeType: 'application/json', responseJsonSchema: schema, thinkingConfig: { thinkingLevel }, maxOutputTokens };
-    const body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig };
+    const req = (onAzure ? azureRequest : geminiRequest)({ model, stage, system, user, schema, thinkingLevel, maxOutputTokens });
     const t0 = Date.now();
     const maxRequests = conf.maxRequestsPerRun?.[model] ?? Infinity;
     let json = null;
@@ -80,18 +135,19 @@ export function createLlm({ apiKey, dir = null, conf = LLM, fetchImpl = fetch, s
       entry.attempts = attempt;
       const tA = Date.now();
       let status = null;
+      let retryAfterS = null;
       error = null;
       json = null;
       try {
-        const res = await fetchImpl(`${BASE}/models/${model}:generateContent`, {
-          method: 'POST', headers: { 'x-goog-api-key': apiKey, 'content-type': 'application/json' },
-          body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
+        const res = await fetchImpl(req.url, {
+          method: 'POST', headers: req.headers, body: JSON.stringify(req.body), signal: AbortSignal.timeout(timeoutMs),
         });
         status = res.status;
         if (status === 200) json = await res.json(); // a cut connection or timeout while reading lands in the catch
         else {
           json = await res.json().catch(() => ({}));
           error = `HTTP ${status}: ${String(json?.error?.message ?? '').slice(0, 200)}`;
+          retryAfterS = headerDelayS(res.headers);
         }
       } catch (e) {
         if (status === 200) status = null; // the answer never fully arrived
@@ -105,34 +161,29 @@ export function createLlm({ apiKey, dir = null, conf = LLM, fetchImpl = fetch, s
       const dropped = status === null && !error.startsWith('timeout');
       const retryable = RETRY_STATUS.has(status) || (dropped && retryNetwork);
       if (!retryable || attempt > conf.backoffS.length) break;
-      const hinted = status === 429 ? retryDelayS(json) : null;
+      const hinted = status === 429 ? retryDelayS(json) ?? retryAfterS : null;
       const waitS = hinted != null ? Math.min(hinted, conf.maxRetryAfterS) : conf.backoffS[attempt - 1] * (0.8 + Math.random() * 0.4);
       await sleep(waitS * 1000);
     }
     entry.ms = Date.now() - t0;
     totals.reserved -= expectOutputTokens;
 
-    const usage = json?.usageMetadata ?? {};
-    entry.input_tokens = usage.promptTokenCount ?? 0;
-    entry.output_tokens = usage.candidatesTokenCount ?? 0;
-    entry.thinking_tokens = usage.thoughtsTokenCount ?? 0;
-    entry.cached_tokens = usage.cachedContentTokenCount ?? 0;
-    entry.model_version = json?.modelVersion ?? null;
-    entry.response_id = json?.responseId ?? null;
+    const out = (onAzure ? readAzure : readGemini)(json);
+    Object.assign(entry, { input_tokens: out.input, output_tokens: out.output, thinking_tokens: out.thinking, cached_tokens: out.cached, model_version: out.modelVersion, response_id: out.responseId });
     totals.input += entry.input_tokens;
     totals.output += entry.output_tokens + entry.thinking_tokens;
     const price = conf.paidPrices?.[model];
     if (price) entry.paid_cost_usd = Number(((entry.input_tokens * price[0] + (entry.output_tokens + entry.thinking_tokens) * price[1]) / 1e6).toFixed(5));
-    const cand = json?.candidates?.[0];
-    if (!error) entry.finish = cand?.finishReason ?? json?.promptFeedback?.blockReason ?? null;
+    if (onAzure) entry.cost_usd = entry.paid_cost_usd ?? 0; // Azure bills every call
+    if (!error) entry.finish = out.finish;
     const record = (r) => {
-      if (dir) fs.writeFileSync(path.join(dir, `${String(++seq).padStart(2, '0')}-${stage}.json`), JSON.stringify({ model, generationConfig, system, user, response: json, entry }, null, 1));
+      if (dir) fs.writeFileSync(path.join(dir, `${String(++seq).padStart(2, '0')}-${stage}.json`), JSON.stringify({ model, ...req.config, system, user, response: json, entry }, null, 1));
       return r;
     };
     if (error) return record(fail(error));
     if (entry.finish === 'MAX_TOKENS') return record(fail('max_tokens'));
     if (entry.finish !== 'STOP') return record(fail(`finish_${entry.finish ?? 'missing'}`));
-    const text = (cand.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join('');
+    const text = out.text;
     try {
       return record({ ok: true, json: JSON.parse(text), error: null, entry });
     } catch (e) {

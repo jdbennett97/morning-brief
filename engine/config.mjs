@@ -113,7 +113,8 @@ export const LLM = {
   backoffS: [5, 15, 45], // 4 attempts on 429/500/503/504 or a network error, ±20% jitter
   maxRetryAfterS: 60,
   // Paid prices per million tokens [in, out], to show what a run would cost after an upgrade; the free tier is $0.
-  paidPrices: { 'gemini-3.8-flash': [0.75, 3.75] },
+  // Azure deployments (named after their model) bill every call against the account (list prices, 2026-09-22).
+  paidPrices: { 'gemini-3.8-flash': [0.75, 3.75], 'azure:gpt-6-sol': [2, 10], 'azure:gpt-6-luna': [0.1, 0.5] },
   // Embeddings for the similar-story memory (TASTE). 256 dimensions keep the cache small. The free
   // tier allows 100 texts a minute per model (failed attempts count); llm.embed paces under 90.
   embed: { model: 'gemini-embedding-2', dims: 256, batch: 45, perMinute: 90 },
