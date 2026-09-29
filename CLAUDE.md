@@ -70,5 +70,5 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 ## Project notes
 
 - `docs/DESIGN.md` is the source of truth. Build milestone by milestone (M0a → M0b → M0c → M0d → M1), and don't start a milestone until the previous one's gate passes.
-- Node only (>= 22, ES modules). python.exe is blocked on the dev machine. Keep dependencies minimal: the design allows `fast-xml-parser` and `node-html-parser`, and no LLM SDK.
+- Node only for the engine (>= 22, ES modules), so it shares code with the JS Netlify functions. Keep dependencies minimal: the design allows `fast-xml-parser` and `node-html-parser`, and no LLM SDK.
 - The old engine lives in its own folder and repo. It keeps sending the daily email until the M1 cutover; don't change it before then.
