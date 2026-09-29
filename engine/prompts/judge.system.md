@@ -50,7 +50,9 @@ CALIBRATION ANCHORS (importance only)
 
 RELEASE CLASS (the model itself, not a product around it)
 - new_version: a new version number of a named model line, in any tier; a new member of a new
-  generation counts.
+  generation counts, and so does a new model with its own name joining a lab's current generation
+  (not a mode of an existing model). A tier word (Pro, Mini, Contributor) next to a version number
+  new in this window doesn't make it a variant; a story holding a new version and its tiers is new_version.
 - major_open_weights: downloadable weights with reported benchmarks at or near the open state of the
   art, or a new generation from a leading open lab. No benchmarks in the members: use notable_model.
 - notable_model: a new modality or specialist model from a top lab, or a strong mid-size open release.

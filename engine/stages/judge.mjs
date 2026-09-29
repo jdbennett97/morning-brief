@@ -120,7 +120,7 @@ export default {
     let backupUsed = false;
     const modelVersions = new Set();
     // Each model gets its own time budget, so a judge model that ate its time still leaves the backup its turn.
-    const deadline = { judge: Date.now() + JUDGE.budgetMs, bulk: Infinity };
+    const deadline = { judge: Date.now() + JUDGE.budgetMs, backup: Infinity };
     // Judge `ids` with `role`. A truncated, timed-out or dropped call is split in half (depth <= 2),
     // since shorter answers fail less; both halves are tried. Dropped connections aren't retried at
     // the same size (splitting replaces that), which also spares the judge model's daily quota.
@@ -163,8 +163,8 @@ export default {
     }
     if (missing.length) { // whatever is still unscored goes to the backup model, in the same chunk size
       backupUsed = true;
-      deadline.bulk = Date.now() + JUDGE.budgetMs;
-      const backupErrors = await Promise.all(chunksOf(missing).map((c) => judgeIds(c, 'bulk')));
+      deadline.backup = Date.now() + JUDGE.budgetMs;
+      const backupErrors = await Promise.all(chunksOf(missing).map((c) => judgeIds(c, 'backup')));
       missing = pending();
       const backupError = backupErrors.find(Boolean);
       if (backupError) error = error ? `${error}; backup: ${backupError}` : `backup: ${backupError}`;
@@ -172,7 +172,7 @@ export default {
 
     const flags = [];
     const failed = sids.size > 0 && missing.length === sids.size;
-    const byBackup = [...results.values()].filter((r) => r.judged_by === 'bulk').length;
+    const byBackup = [...results.values()].filter((r) => r.judged_by === 'backup').length;
     if (failed) flags.push({ level: 'failed', code: 'judge_failed', text: `Ranking failed today (${error ?? 'no scores returned'})` });
     else if (backupUsed && byBackup) flags.push({ level: 'degraded', code: 'judge_backup', text: byBackup === results.size ? 'Ranked by the backup model today' : `${byBackup} of ${sids.size} stories ranked by the backup model today` });
     if (!failed && missing.length) flags.push({ level: 'degraded', code: 'judge_partial', text: `${missing.length} of ${sids.size} stories could not be ranked today` });

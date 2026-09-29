@@ -101,15 +101,18 @@ export function placeStory(s, j, knownIds, { staleBefore = null } = {}) {
     // A judge that calls a repo near-SOTA but scores it 3 contradicts itself: outside the top labs, the rule needs I >= 4.
     if (j.release_class === 'major_open_weights' && hasWeights(s) && (s.official.tier1_vendor || I >= 4) && I < 5) { I = 5; rules.push('open_weights_rule'); }
   }
-  if (j.release_class === 'variant_or_relisting' && I > 2) { I = 2; rules.push('variant_cap'); }
+  // A top lab's own confirmed version bump (a version number above every one it listed before, with
+  // no variant word) is not a variant, whatever the judge says: on the L1 backtest the judge called
+  // Muse Spark 1.3 (9/03) a variant because the story's headline was its Contributor tier.
+  const confirmedBump = s.official.tier1_vendor && ((s.official.independent_confirmations >= 2 && versionBump(s, knownIds)) || listingConfirmed(s, knownIds));
+  if (j.release_class === 'variant_or_relisting' && I > 2 && !confirmedBump) { I = 2; rules.push('variant_cap'); }
   if (RELEASE_CLASSES.has(j.release_class) && derivativesOnly(s) && I > 2) { I = 2; rules.push('derivative_cap'); } // fine-tunes and quantizations of another org's model
   // 3. popularity bump: never for follow-ups or coverage of an earlier release, never at importance <= 2
   if (!followup && !stale) {
     if (I === 3 && BAND_RANK[s.evidence.band] >= BAND_RANK.high) { I = 4; rules.push('bump'); } else if (I === 4 && s.evidence.band === 'exceptional' && R >= 3) { I = 5; rules.push('bump'); }
   }
   // 4. release guard: catches a judge that under-called a real release
-  if (floorOk && I < 5 && s.official.tier1_vendor && j.event_type === 'model_release' && j.release_class !== 'variant_or_relisting'
-    && ((s.official.independent_confirmations >= 2 && versionBump(s, knownIds)) || listingConfirmed(s, knownIds))) { I = 5; rules.push('guard_fired'); }
+  if (floorOk && I < 5 && j.event_type === 'model_release' && confirmedBump) { I = 5; rules.push('guard_fired'); }
   // 5. placement
   const base = { I, R, rules, followup: status };
   if (['hot_take', 'promotional'].includes(j.source_quality) && I < 5) return { placement: 'below', below_reason: 'quality', ...base };

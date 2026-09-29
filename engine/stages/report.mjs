@@ -79,7 +79,7 @@ export function renderReport(ctx, o, status) {
     const stories = new Map(o.assemble.stories.map((s) => [s.story_id, s]));
     const judged = o.judge.judged;
     const cards = o.cards?.cards ?? [];
-    const row = (id) => { const s = stories.get(id); const p = o.select.placements[id]; const j = judged[id]; return [link(s.primary.url, s.headline), p.I != null ? `I${p.I}·R${p.R}` : '', esc(p.below_reason ?? p.placement), esc(s.evidence.band), esc(j ? `${j.event_type} · ${j.release_class} · ${j.source_quality}${j.judged_by === 'bulk' ? ' · backup' : ''}` : ''), esc(j?.importance_reason ?? ''), esc((p.rules ?? []).join(', '))]; };
+    const row = (id) => { const s = stories.get(id); const p = o.select.placements[id]; const j = judged[id]; return [link(s.primary.url, s.headline), p.I != null ? `I${p.I}·R${p.R}` : '', esc(p.below_reason ?? p.placement), esc(s.evidence.band), esc(j ? `${j.event_type} · ${j.release_class} · ${j.source_quality}${['backup', 'bulk'].includes(j.judged_by) ? ' · backup' : ''}` : ''), esc(j?.importance_reason ?? ''), esc((p.rules ?? []).join(', '))]; };
     for (const t of ['big', 'worth', 'lane']) {
       if (o.cards) {
         const cs = cards.filter((c) => c.tier === t);

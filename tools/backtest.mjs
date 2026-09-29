@@ -9,7 +9,8 @@
 //   node tools/backfill.mjs 2026-08-31 2026-09-24 --official
 //   node tools/backtest.mjs 2026-08-31 2026-09-24            -> out/backtest/<first>_<last>/report.json
 //   --no-judge   stop after group and assemble (e.g. while the judge's daily quota is used up)
-//   --judge-model=<id>  judge with another model (e.g. azure:gpt-6-luna); its scores are kept in judge-<id>.json
+//   --judge-model=<id>  judge with another model than LLM.models.judge (e.g. azure:gpt-6-sol)
+// Scores are kept in judge-<model>-<prompt version>.json, so a changed prompt or model is judged again.
 //   --refresh    redo fetch, normalize and assemble from the recordings (no LLM calls), keeping
 //                each day's saved grouping; needed after a code change to those stages
 
@@ -19,7 +20,7 @@ import path from 'node:path';
 import { LLM, PROFILE_PATH, SELECT } from '../engine/config.mjs';
 import { createLlm } from '../engine/lib/llm.mjs';
 import { loadProfile } from '../engine/lib/profile.mjs';
-import judgeStage from '../engine/stages/judge.mjs';
+import judgeStage, { judgeSetup } from '../engine/stages/judge.mjs';
 import { select } from '../engine/stages/select.mjs';
 
 // The L1 lists (§1). Matched against a story's headline, model ids and lab_watch lines.
@@ -82,7 +83,7 @@ async function main() {
     const k = s.keys.join(' ') || s.item_ids.join(' ');
     if (!byKeys.has(k)) byKeys.set(k, { ...s, story_id: `bt${byKeys.size + 1}`, window_since: perDay[day].fetch.since });
   }
-  const judgedFile = path.join(outDir, JUDGE_MODEL ? `judge-${JUDGE_MODEL.replace(/[^\w.-]+/g, '_')}.json` : 'judge.json');
+  const judgedFile = path.join(outDir, `judge-${LLM.models.judge.replace(/[^\w.-]+/g, '_')}-${judgeSetup(loadProfile(PROFILE_PATH)).version.slice(0, 8)}.json`);
   let judge = fs.existsSync(judgedFile) ? JSON.parse(fs.readFileSync(judgedFile, 'utf8')) : null;
   if (!judge) {
     const llm = createLlm({ apiKey: process.env.GEMINI_API_KEY, azure: { endpoint: process.env.AZURE_OPENAI_ENDPOINT, apiKey: process.env.AZURE_OPENAI_API_KEY }, dir: path.join(outDir, 'llm') });
@@ -117,7 +118,7 @@ async function main() {
   const must = check(MUST_BIG, true);
   const not = check(MUST_NOT_BIG, false);
   const report = {
-    days: days.length, stories_judged: byKeys.size, judge_model: judge.backup_used ? `${LLM.models.bulk} (backup)` : LLM.models.judge, judge_version: judge.judge_version,
+    days: days.length, stories_judged: byKeys.size, judge_model: judge.backup_used ? `${LLM.models.backup} (backup)` : LLM.models.judge, judge_version: judge.judge_version,
     l1_pass: must.every((r) => r.pass) && not.every((r) => r.pass), must_be_big: must, must_stay_below: not,
     big_by_day: Object.fromEntries(days.map((d) => [d, placements.filter((p) => p.day === d && p.placement === 'big').map((p) => p.headline)])),
     llm_calls: (judge.llm ?? []).map((c) => ({ model: c.model, ms: c.ms, in: c.input_tokens, out: c.output_tokens, thinking: c.thinking_tokens, error: c.error })),

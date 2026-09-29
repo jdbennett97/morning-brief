@@ -54,6 +54,17 @@ test('gate: Qwen3.8 Max Prime (a variant) stays below Big news', () => {
   assert.equal(versionBump(s, ['qwen3-8-max']), false, 'a Prime SKU is a variant, not a version bump');
 });
 
+test('gate: a top lab\'s own listing of a new version number is Big even when the judge calls it a variant (a tier in the headline)', () => {
+  const s = story('muse', { vendor: 'meta', tier1: true, artifacts: [art('openrouter_new', 'meta'), art('openrouter_new', 'meta')], conf: 1, official_model_ids: ['muse-spark-1-3', 'muse-spark-1-3-contributor'] });
+  const p = placeStory(s, jr({ importance: 2, relevance: 4, event_type: 'model_release', release_class: 'variant_or_relisting' }), ['muse-spark-1-2']);
+  assert.equal(p.placement, 'big');
+  assert.deepEqual(p.rules, ['guard_fired']);
+  // No version bump: the same version's new tier stays a capped variant.
+  const tier = placeStory(story('tier', { vendor: 'meta', tier1: true, artifacts: [art('openrouter_new', 'meta')], conf: 1, official_model_ids: ['muse-spark-1-3-contributor'] }),
+    jr({ importance: 3, relevance: 4, event_type: 'model_release', release_class: 'variant_or_relisting' }), ['muse-spark-1-3']);
+  assert.deepEqual([tier.I, tier.rules], [2, ['variant_cap']]);
+});
+
 test('gate: a 3-day follow-up sequence gives Big, then Worth (update), then repeat', () => {
   const rel = { vendor: 'anthropic', tier1: true, artifacts: [art('changelog', 'anthropic'), art('openrouter_new', 'anthropic')], conf: 2 };
   const day1 = placeStory(story('s', rel), jr({ importance: 5, relevance: 5, event_type: 'model_release', release_class: 'new_version' }), []);

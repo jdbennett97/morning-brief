@@ -93,20 +93,23 @@ export const BOOTSTRAP_HOURS = 48;
 
 // ---- M0c: the LLM stages ------------------------------------------------------------------
 
-// Models (§7.4, decision D1: the Gemini API free tier). `judge` scores stories; `bulk` extracts
-// AINews events, groups units and writes cards, and is the judge's backup.
+// Models (§7.4, decision D1, revised 2026-09-29: GPT-6 Luna on Azure, since the
+// Gemini free tier's Flash models answered 503 nearly all day). `judge` scores stories; `bulk`
+// extracts AINews events, groups units and writes cards; `backup` (Gemini Flash-Lite, free, another
+// provider) judges whatever the judge leaves unscored. Luna costs about $0.03 a run.
 export const LLM = {
-  models: { judge: 'gemini-3.8-flash', bulk: 'gemini-3.5-flash-lite' },
-  // Always sent explicitly. Measured on the 9/25 replay: Flash-Lite at `low` used no thinking and grouped
-  // by topic; `high` fixed most wrong merges (30 s). Extraction at `medium` found 15 events, not 8.
-  // judge_backup: the bulk model when it judges (M0c gate 5 measures low vs medium for both judges).
+  models: { judge: 'azure:gpt-6-luna', bulk: 'azure:gpt-6-luna', backup: 'gemini-3.5-flash-lite' },
+  // Always sent explicitly (Gemini thinking level, Azure reasoning effort). On the 9/25 replay
+  // Flash-Lite at `low` grouped by topic and `high` fixed most wrong merges; Luna at `high` grouped
+  // the gold days with no wrong merges. Extraction at `medium` found 15 events, not 8.
+  // judge_backup: the backup model when it judges (M0c gate 5 measures low vs medium).
   thinking: { judge: 'low', judge_backup: 'low', bulk: 'low', group: 'high', extract: 'medium' },
   roles: { group: 'bulk' }, // which model groups
-  timeoutMs: { judge: 240_000, bulk: 150_000 },
+  timeoutMs: { judge: 240_000, bulk: 150_000, backup: 150_000 },
   maxCallsPerRun: 30,
   // HTTP requests, retries included: the free tier allows gemini-3.8-flash 20 a day, and failed
-  // attempts count. 8 = 2 chunks x 4 attempts; a normal run sends 2-3.
-  maxRequestsPerRun: { 'gemini-3.8-flash': 8 },
+  // attempts count (8 = 2 chunks x 4 attempts). A Luna run sends about 15 (judge, extract, group, cards).
+  maxRequestsPerRun: { 'gemini-3.8-flash': 8, 'azure:gpt-6-luna': 40 },
   // Output counts thinking tokens. Measured days have 130-180 stories (the design assumed ~80):
   // about 62K without judge thinking. 120K is $0.45 at the paid judge price, the per-run cost cap.
   maxTokensPerRun: { input: 250_000, output: 120_000 },

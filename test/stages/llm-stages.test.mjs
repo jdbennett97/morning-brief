@@ -192,7 +192,7 @@ test('judge: when the judge model fails the backup judges (degraded); when both 
 test('judge: --backup-judge ranks with the backup model only, never calling the judge model', async () => {
   const llm = fakeLlm((req) => answer(sidsIn(req.user)));
   const out = await judgeStage.run({ ...jctx(llm), backupJudge: true }, { assemble: { stories: ['a', 'b', 'c'].map(story) } });
-  assert.deepEqual([...new Set(llm.requests.map((r) => r.role))], ['bulk']);
+  assert.deepEqual([...new Set(llm.requests.map((r) => r.role))], ['backup']);
   assert.equal(Object.keys(out.judged).length, 3);
   assert.deepEqual(out.flags.map((f) => f.text), ['Ranked by the backup model today']);
   assert.equal(out.error, null);
@@ -238,8 +238,8 @@ test('judge: ids still missing after the retry go to the backup, which reports i
   const out = await judgeStage.run(jctx(llm), { assemble: { stories: ['a', 'b', 'c', 'd'].map(story) } });
   assert.equal(Object.keys(out.judged).length, 4);
   assert.deepEqual(out.flags.map((f) => f.text), ['2 of 4 stories ranked by the backup model today']);
-  assert.equal(Object.values(out.judged).filter((j) => j.judged_by === 'bulk').length, 2);
-  assert.equal(llm.requests.find((r) => r.role === 'bulk').retryNetwork, false, 'the judge splits dropped calls instead of retrying them');
+  assert.equal(Object.values(out.judged).filter((j) => j.judged_by === 'backup').length, 2);
+  assert.equal(llm.requests.find((r) => r.role === 'backup').retryNetwork, false, 'the judge splits dropped calls instead of retrying them');
   const lost = fakeLlm((req) => (req.role === 'judge' ? answer(sidsIn(req.user).slice(1)) : { error: 'HTTP 500' }));
   const p = await judgeStage.run(jctx(lost), { assemble: { stories: ['a', 'b', 'c', 'd'].map(story) } });
   assert.equal(p.failed, false);

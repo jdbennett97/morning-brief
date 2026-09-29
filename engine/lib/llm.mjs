@@ -106,7 +106,7 @@ export function createLlm({ apiKey, azure = null, dir = null, conf = LLM, fetchI
 
   /**
    * One schema-enforced call. Returns { ok, json, error, entry } and never throws.
-   * role: 'judge' | 'bulk' picks the default model, thinking level and timeout.
+   * role: 'judge' | 'bulk' | 'backup' picks the default model, thinking level and timeout.
    * expectOutputTokens: the caller's pessimistic guess at output plus thinking, for the token cap.
    * retryNetwork: false when the caller splits its work after a dropped connection instead.
    */
