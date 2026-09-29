@@ -9,6 +9,7 @@
 //   node tools/backfill.mjs 2026-08-31 2026-09-24 --official
 //   node tools/backtest.mjs 2026-08-31 2026-09-24            -> out/backtest/<first>_<last>/report.json
 //   --no-judge   stop after group and assemble (e.g. while the judge's daily quota is used up)
+//   --judge-model=<id>  judge with another model (e.g. azure:gpt-6-luna); its scores are kept in judge-<id>.json
 //   --refresh    redo fetch, normalize and assemble from the recordings (no LLM calls), keeping
 //                each day's saved grouping; needed after a code change to those stages
 
@@ -35,6 +36,11 @@ const MUST_NOT_BIG = { 'GLM 5.3 Prime': /glm[- ]?5[.-]3[- ]?prime/i, 'Space Bunn
 
 const [from, to] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const NO_JUDGE = process.argv.includes('--no-judge');
+const JUDGE_MODEL = process.argv.find((a) => a.startsWith('--judge-model='))?.slice('--judge-model='.length) || null;
+if (JUDGE_MODEL) {
+  LLM.maxRequestsPerRun[JUDGE_MODEL] ??= LLM.maxRequestsPerRun[LLM.models.judge];
+  LLM.models.judge = JUDGE_MODEL;
+}
 const REFRESH = process.argv.includes('--refresh');
 const ONLY = 'openrouter,hf_orgs,labwatch';
 if (!from || !to) { console.error('usage: node tools/backtest.mjs <first YYYY-MM-DD> <last YYYY-MM-DD>'); process.exitCode = 1; } else process.exitCode = await main();
@@ -76,10 +82,10 @@ async function main() {
     const k = s.keys.join(' ') || s.item_ids.join(' ');
     if (!byKeys.has(k)) byKeys.set(k, { ...s, story_id: `bt${byKeys.size + 1}`, window_since: perDay[day].fetch.since });
   }
-  const judgedFile = path.join(outDir, 'judge.json');
+  const judgedFile = path.join(outDir, JUDGE_MODEL ? `judge-${JUDGE_MODEL.replace(/[^\w.-]+/g, '_')}.json` : 'judge.json');
   let judge = fs.existsSync(judgedFile) ? JSON.parse(fs.readFileSync(judgedFile, 'utf8')) : null;
   if (!judge) {
-    const llm = createLlm({ apiKey: process.env.GEMINI_API_KEY, dir: path.join(outDir, 'llm') });
+    const llm = createLlm({ apiKey: process.env.GEMINI_API_KEY, azure: { endpoint: process.env.AZURE_OPENAI_ENDPOINT, apiKey: process.env.AZURE_OPENAI_API_KEY }, dir: path.join(outDir, 'llm') });
     const now = new Date(`${to}T13:05:00Z`);
     judge = await judgeStage.run({ edition: to, now, since: new Date(now - 48 * 3600e3), llm, profile: loadProfile(PROFILE_PATH) }, { assemble: { stories: [...byKeys.values()] } });
     judge.llm = llm.log;

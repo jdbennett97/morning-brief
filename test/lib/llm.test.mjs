@@ -209,6 +209,21 @@ test('azure: a 429 waits for retry-after-ms; incomplete answers and refusals fai
   assert.equal(none.seen.length, 0);
 });
 
+test('azure: billed calls are capped per run by cost (spent + in flight) and per call by output tokens, before sending', async () => {
+  const conf = { ...LLM, paidPrices: { 'azure:gpt-6-sol': [2, 10] }, billed: { maxOutputTokens: 1000, maxCostPerRunUsd: 0.01 } };
+  const fetch = fakeFetch([azureOk('{}')]);
+  const llm = createLlm({ azure: AZ, conf, fetchImpl: fetch });
+  // 1000 output tokens at most ($0.01) plus input: over the $0.01 cap, so nothing is sent.
+  const over = await llm.call({ ...req, model: 'azure:gpt-6-sol', maxOutputTokens: 50_000, expectOutputTokens: 50_000 });
+  assert.match(over.error, /^cap_cost \(\$0\.01 per run/);
+  assert.equal(fetch.seen.length, 0);
+  const ok = await createLlm({ azure: AZ, conf: { ...conf, billed: { maxOutputTokens: 1000, maxCostPerRunUsd: 1 } }, fetchImpl: fetch }).call({ ...req, model: 'azure:gpt-6-sol', maxOutputTokens: 50_000 });
+  assert.equal(ok.ok, true);
+  assert.equal(fetch.seen[0].body.max_output_tokens, 1000);
+  const unpriced = await createLlm({ azure: AZ, fetchImpl: fetch }).call({ ...req, model: 'azure:some-other-model' });
+  assert.match(unpriced.error, /^no_price/);
+});
+
 test('record numbers continue after the records already in the folder', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-'));
   fs.writeFileSync(path.join(dir, '03-group.json'), '{}');

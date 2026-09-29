@@ -96,7 +96,7 @@ export function createLlm({ apiKey, azure = null, dir = null, conf = LLM, fetchI
     };
   };
   const log = [];
-  const totals = { calls: 0, input: 0, output: 0, reserved: 0, requests: {} };
+  const totals = { calls: 0, input: 0, output: 0, reserved: 0, requests: {}, cost: 0, reservedCost: 0 };
   const exhausted = new Map(); // model -> its daily-quota error, once one call has seen it
   let seq = 0;
   if (dir) {
@@ -120,8 +120,19 @@ export function createLlm({ apiKey, azure = null, dir = null, conf = LLM, fetchI
     if (totals.calls >= conf.maxCallsPerRun) return fail(`cap_calls (${conf.maxCallsPerRun} per run)`);
     const estimateIn = Math.ceil((system.length + user.length) / 3); // about 3.8 characters per token measured; err high
     if (totals.input + estimateIn > conf.maxTokensPerRun.input || totals.output + totals.reserved + expectOutputTokens > conf.maxTokensPerRun.output) return fail('cap_tokens');
+    // Billed calls (Azure): at most conf.billed.maxOutputTokens each, and the run's spend so far plus
+    // what calls in flight are expected to cost stays within conf.billed.maxCostPerRunUsd.
+    const price = conf.paidPrices?.[model];
+    if (onAzure) {
+      if (!price) return fail(`no_price: add ${model} to LLM.paidPrices so its cost can be capped`);
+      maxOutputTokens = Math.min(maxOutputTokens, conf.billed.maxOutputTokens);
+      expectOutputTokens = Math.min(expectOutputTokens, maxOutputTokens);
+    }
+    const expectCost = onAzure ? (estimateIn * price[0] + expectOutputTokens * price[1]) / 1e6 : 0;
+    if (onAzure && totals.cost + totals.reservedCost + expectCost > conf.billed.maxCostPerRunUsd) return fail(`cap_cost ($${conf.billed.maxCostPerRunUsd} per run; $${(totals.cost + totals.reservedCost).toFixed(3)} spent or in flight)`);
     totals.calls++;
     totals.reserved += expectOutputTokens; // calls in flight count against the output cap
+    totals.reservedCost += expectCost;
 
     const req = (onAzure ? azureRequest : geminiRequest)({ model, stage, system, user, schema, thinkingLevel, maxOutputTokens });
     const t0 = Date.now();
@@ -167,14 +178,14 @@ export function createLlm({ apiKey, azure = null, dir = null, conf = LLM, fetchI
     }
     entry.ms = Date.now() - t0;
     totals.reserved -= expectOutputTokens;
+    totals.reservedCost -= expectCost;
 
     const out = (onAzure ? readAzure : readGemini)(json);
     Object.assign(entry, { input_tokens: out.input, output_tokens: out.output, thinking_tokens: out.thinking, cached_tokens: out.cached, model_version: out.modelVersion, response_id: out.responseId });
     totals.input += entry.input_tokens;
     totals.output += entry.output_tokens + entry.thinking_tokens;
-    const price = conf.paidPrices?.[model];
     if (price) entry.paid_cost_usd = Number(((entry.input_tokens * price[0] + (entry.output_tokens + entry.thinking_tokens) * price[1]) / 1e6).toFixed(5));
-    if (onAzure) entry.cost_usd = entry.paid_cost_usd ?? 0; // Azure bills every call
+    if (onAzure) { entry.cost_usd = entry.paid_cost_usd ?? 0; totals.cost += entry.cost_usd; } // Azure bills every answered call
     if (!error) entry.finish = out.finish;
     const record = (r) => {
       if (dir) fs.writeFileSync(path.join(dir, `${String(++seq).padStart(2, '0')}-${stage}.json`), JSON.stringify({ model, ...req.config, system, user, response: json, entry }, null, 1));

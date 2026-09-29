@@ -115,6 +115,9 @@ export const LLM = {
   // Paid prices per million tokens [in, out], to show what a run would cost after an upgrade; the free tier is $0.
   // Azure deployments (named after their model) bill every call against the account (list prices, 2026-09-22).
   paidPrices: { 'gemini-3.8-flash': [0.75, 3.75], 'azure:gpt-6-sol': [2, 10], 'azure:gpt-6-luna': [0.1, 0.5] },
+  // Hard limits on billed (Azure) calls, checked before sending: output per call, and a run's spend
+  // plus the expected cost of calls in flight. A Sol judge run is about $0.40-0.55 (200 stories).
+  billed: { maxOutputTokens: 40_000, maxCostPerRunUsd: 1.0 },
   // Embeddings for the similar-story memory (TASTE). 256 dimensions keep the cache small. The free
   // tier allows 100 texts a minute per model (failed attempts count); llm.embed paces under 90.
   embed: { model: 'gemini-embedding-2', dims: 256, batch: 45, perMinute: 90 },
