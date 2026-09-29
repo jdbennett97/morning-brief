@@ -1,8 +1,27 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeItem } from '../../engine/lib/item.mjs';
+import { memoryIndex } from '../../engine/lib/memory.mjs';
+import { assembleStory } from '../../engine/stages/assemble.mjs';
 import { normalize } from '../../engine/stages/normalize.mjs';
 import { renderReport } from '../../engine/stages/report.mjs';
+import { select } from '../../engine/stages/select.mjs';
+
+test('report (LLM stages, no cards written): the picked stories are shown as headlines, and a flag is not repeated as a notice', () => {
+  const items = [makeItem({ id: 'hn:1', source: 'hn', family: 'community', title: 'Lab X releases Model Y', url: 'https://labx.com/y', engagement: { points: 250, comments: 190 } })];
+  const n = normalize(items);
+  const story = assembleStory({ gid: 'g1', unit_ids: [n.units[0].uid], headline: 'Lab X releases Model Y', models: [] }, { edition: '2026-09-25', memory: {}, idx: memoryIndex({}, '2026-09-25'), itemsById: new Map(n.items.map((i) => [i.id, i])), unitsById: new Map(n.units.map((u) => [u.uid, u])) });
+  const judged = { [story.story_id]: { importance: 5, relevance: 5, matched_interest: 'none', event_type: 'model_release', release_class: 'new_version', source_quality: 'primary', followup_status: 'not_followup', importance_reason: 'a new version', judged_by: 'bulk' } };
+  const flag = { level: 'degraded', code: 'judge_backup', text: 'Ranked by the backup model today' };
+  const judge = { judged, backup_used: true, judged_by_backup: 1, judge_version: 'j1:test', flags: [flag], notices: [{ source: 'judge', level: 'warn', code: 'judge_backup', text: flag.text }] };
+  const sel = select([story], judge, { counts: { items: 1, streamsOk: 1, streamsExpected: 1 } });
+  const fetch = { edition: '2026-09-25', now: '2026-09-25T18:34:00.000Z', since: '2026-09-24T06:34:00.000Z', replay: true, items, health: [{ source: 'hn', ok: true, parsed: 1, emitted: 1, ms: 1, notes: [], error: null }], notices: [] };
+  const html = renderReport({}, { fetch, normalize: n, group: { stats: { stories: 1, keep_rate: 1, llm_keep_rate: 1 } }, assemble: { stories: [story], suppressed: [], stats: { suppressed_rehash: 0, followup_candidates: 0 } }, judge, select: sel }, { status: 'degraded', reasons: [flag] });
+  assert.match(html, /<h2>Big news \(1, no cards written\)<\/h2>/);
+  assert.match(html, /Lab X releases Model Y<\/a><\/td><td>I5·R2<\/td>/);
+  assert.match(html, /model_release · new_version · primary · backup/);
+  assert.equal(html.match(/Ranked by the backup model today/g).length, 1, 'the flag shows once');
+});
 
 test('report (no LLM): status, streams, a failing source, a stale feed notice, the funnel and merged units', () => {
   const items = [

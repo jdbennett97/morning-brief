@@ -90,3 +90,57 @@ test('recordings hold the prompt and response but never the key', async () => {
   assert.equal(JSON.parse(rec).user, 'hi');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+// ---- M0c review fixes: quota, request cap, dropped bodies, records --------------------------
+
+const quota429 = () => err(429, { details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', quotaValue: '20' }] }] });
+
+test('a used-up daily quota stops later calls to that model without sending; the other model still works', async () => {
+  const fetch = fakeFetch([quota429(), ok('{"b":1}')]);
+  const llm = createLlm({ apiKey: KEY, fetchImpl: fetch, sleep: async () => {} });
+  assert.match((await llm.call(req)).error, /^quota_exhausted/);
+  assert.match((await llm.call(req)).error, /^quota_exhausted/);
+  assert.equal(fetch.seen.length, 1, 'the second call is never sent');
+  assert.equal((await llm.call({ ...req, role: 'bulk' })).ok, true);
+});
+
+test('the per-model request cap counts retries; each attempt is recorded', async () => {
+  const fetch = fakeFetch([err(503)]);
+  const llm = createLlm({ apiKey: KEY, fetchImpl: fetch, sleep: async () => {}, conf: { ...LLM, maxRequestsPerRun: { 'gemini-3.8-flash': 3 } } });
+  const r = await llm.call(req);
+  assert.match(r.error, /^cap_requests \(3 requests to gemini-3\.8-flash per run\)/);
+  assert.equal(fetch.seen.length, 3);
+  assert.deepEqual(r.entry.tries.map((t) => t.status), [503, 503, 503]);
+  assert.match((await llm.call(req)).error, /^cap_requests/);
+  assert.equal(fetch.seen.length, 3);
+});
+
+test('a dropped connection is retried unless the caller splits instead; a 200 whose body never arrives is a drop', async () => {
+  const drop = Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_SOCKET', message: 'other side closed' } });
+  const once = fakeFetch([drop, ok('{}')]);
+  const d = await createLlm({ apiKey: KEY, fetchImpl: once, sleep: async () => {} }).call({ ...req, retryNetwork: false });
+  assert.equal(d.error, 'network: fetch failed (UND_ERR_SOCKET: other side closed)');
+  assert.equal(once.seen.length, 1);
+  let n = 0;
+  const cut = async () => (++n === 1 ? { status: 200, json: async () => { throw new TypeError('terminated'); } } : { status: 200, json: async () => ok('{"a":3}').body });
+  const r = await createLlm({ apiKey: KEY, fetchImpl: cut, sleep: async () => {} }).call(req);
+  assert.deepEqual(r.json, { a: 3 });
+  assert.equal(r.entry.attempts, 2);
+  assert.deepEqual([r.entry.tries[0].status, r.entry.tries[0].error], [null, 'network: terminated']);
+});
+
+test('the token caps are checked before sending, with an input estimate and the output the caller expects', async () => {
+  const fetch = fakeFetch([ok('{}')]);
+  const llm = createLlm({ apiKey: KEY, fetchImpl: fetch, conf: { ...LLM, maxTokensPerRun: { input: 1000, output: 10_000 } } });
+  assert.equal((await llm.call({ ...req, user: 'x'.repeat(4000) })).error, 'cap_tokens');
+  assert.equal((await llm.call({ ...req, expectOutputTokens: 20_000 })).error, 'cap_tokens');
+  assert.equal(fetch.seen.length, 0);
+});
+
+test('record numbers continue after the records already in the folder', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-'));
+  fs.writeFileSync(path.join(dir, '03-group.json'), '{}');
+  await createLlm({ apiKey: KEY, dir, fetchImpl: fakeFetch([ok('{}')]) }).call(req);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['03-group.json', '04-test.json']);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

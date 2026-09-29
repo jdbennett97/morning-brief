@@ -1,9 +1,10 @@
 // Stage 6: score every story on importance and relevance, with typed labels (docs/DESIGN.md §3.5,
 // §5). Stories are shuffled with a seed from the date and judged in parallel chunks; the rubric
 // is absolute, so chunking doesn't change scores. Code checks the answer: every id exactly once
-// (missing ids retried once), valid scores and member ids. A truncated or timed-out chunk is
-// split in half. If the judge model fails, the backup model judges and the run is degraded; if
-// that fails too, the judge has failed (and select falls back to confirmed releases only).
+// (missing ids retried once), valid scores and member ids. A truncated, timed-out or dropped
+// chunk is split in half. Whatever the judge model leaves unscored (it failed, or left ids out
+// twice) goes to the backup model, and the run is degraded; if nothing is scored at all, the
+// judge has failed (and select falls back to confirmed releases only).
 
 import { JUDGE, LLM, PROFILE_PATH, VENDORS } from '../config.mjs';
 import { loadProfile, profileText } from '../lib/profile.mjs';
@@ -11,6 +12,21 @@ import { anchorsText, fill, promptSchema, promptText, shortHash } from '../lib/p
 import { truncate } from '../lib/text.mjs';
 
 const TIER1 = Object.entries(VENDORS).filter(([, v]) => v.tier1).map(([k]) => k);
+const X_HANDLE = /^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/([^/?#]+)\/status/;
+const mmdd = (iso) => (iso ? iso.slice(5, 10) : null);
+
+/** Where a member comes from, as the judge sees it: an X post shows its account (a lab's own post vs a recap account). */
+const whereOf = (m) => { const h = X_HANDLE.exec(m.url ?? ''); return h && h[1] !== 'i' ? `x.com/${h[1]}` : m.domain; };
+
+/** The models line: each named model and when it was first listed, so coverage of an earlier release isn't read as a launch. */
+function modelsLine(s, since) {
+  const parts = (s.model_dates ?? []).map((m) => {
+    if (!m.known) return `${m.id} (not listed anywhere before)`;
+    if (!m.at) return `${m.id} (listed before this run)`;
+    return `${m.id} (listed ${mmdd(m.at)}${m.at < since ? ', before this window' : ''})`;
+  });
+  return parts.length ? `models: ${parts.join('; ')}` : null;
+}
 
 /** Deterministic shuffle (mulberry32 seeded from a string). */
 export function seededShuffle(list, seed) {
@@ -21,8 +37,11 @@ export function seededShuffle(list, seed) {
   return out;
 }
 
-/** One story as the judge sees it; `sid` is its short id (S01). Returns { text, members }. */
-export function storyBlock(s, sid) {
+/**
+ * One story as the judge sees it; `sid` is its short id (S01), `since` the window start (ISO).
+ * Returns { text, members }.
+ */
+export function storyBlock(s, sid, since = '') {
   const members = [...s.members].sort((a, b) => (a.kind === 'primary' ? 0 : 1) - (b.kind === 'primary' ? 0 : 1)).slice(0, JUDGE.maxMembers);
   const mem = s.memory.status === 'followup_candidate'
     ? `shown ${s.memory.shown_date.slice(5)}: "${truncate(s.memory.shown_facts ?? '', 300)}"; new since shown: ${s.memory.new_items.map((i) => `${i.domain}: "${i.title}"`).join('; ') || '(new links)'}`
@@ -30,9 +49,10 @@ export function storyBlock(s, sid) {
   const lines = [
     `[${sid}] ${s.headline}`,
     s.lab_watch.length ? `lab_watch: ${s.lab_watch.slice(0, 6).join('; ')}` : null,
+    modelsLine(s, since),
     `memory: ${mem}`,
     'members:',
-    ...members.map((m, i) => ` - m${i + 1} [${m.kind}] ${m.domain}: "${truncate(m.title, 160)}"${m.snippet ? ` — ${truncate(m.snippet.replace(/\s+/g, ' '), JUDGE.snippetChars)}` : ''}`),
+    ...members.map((m, i) => ` - m${i + 1} [${m.kind}] ${whereOf(m)}${m.date ? ` ${mmdd(m.date)}` : ''}: "${truncate(m.title, 160)}"${m.snippet ? ` — ${truncate(m.snippet.replace(/\s+/g, ' '), JUDGE.snippetChars)}` : ''}`),
   ];
   return { text: lines.filter(Boolean).join('\n'), members };
 }
@@ -44,10 +64,11 @@ export function judgeSetup(profile) {
   return { system, schema, version: shortHash(system, JSON.stringify(schema)) };
 }
 
-/** Check one chunk's answer against its stories: { results: Map sid -> parsed, missing: [sid], bad } */
+/** Check one chunk's answer against its stories: { results: Map sid -> parsed, missing: [sid], bad, coerced } */
 export function checkJudged(answer, blocks, interests) {
   const results = new Map();
-  let bad = 0;
+  let bad = 0; // entries thrown away: unknown or repeated ids, scores out of range
+  let coerced = 0; // matched_interest outside the enum, set to 'none'
   for (const r of answer?.stories ?? []) {
     const b = blocks.get(r.story_id);
     if (!b || results.has(r.story_id)) { bad++; continue; }
@@ -56,13 +77,14 @@ export function checkJudged(answer, blocks, interests) {
     if (!(importance >= 1 && importance <= 5) || !(relevance >= 1 && relevance <= 5)) { bad++; continue; }
     const m = /^m(\d+)$/.exec(r.best_member_id ?? '');
     const best = b.members[(m ? Number(m[1]) : 1) - 1] ?? b.members[0];
+    if (!interests.includes(r.matched_interest)) coerced++;
     results.set(r.story_id, {
       ...r, importance, relevance,
       matched_interest: interests.includes(r.matched_interest) ? r.matched_interest : 'none',
       best_member_id: best?.id ?? null,
     });
   }
-  return { results, missing: [...blocks.keys()].filter((sid) => !results.has(sid)), bad };
+  return { results, missing: [...blocks.keys()].filter((sid) => !results.has(sid)), bad, coerced };
 }
 
 export default {
@@ -73,7 +95,8 @@ export default {
     const { system, schema, version } = judgeSetup(profile);
     const stories = seededShuffle(assemble.stories, ctx.edition);
     const sids = new Map(stories.map((s, i) => [`S${String(i + 1).padStart(2, '0')}`, s]));
-    const blocks = new Map([...sids].map(([sid, s]) => [sid, storyBlock(s, sid)]));
+    // `window_since` lets the release backtest judge several days' stories in one call, each against its own window.
+    const blocks = new Map([...sids].map(([sid, s]) => [sid, storyBlock(s, sid, s.window_since ?? ctx.since.toISOString())]));
     const windowH = Math.round((ctx.now - ctx.since) / 3600e3);
     const userFor = (ids) => fill(promptText('judge.user'), {
       date: ctx.edition, window_h: windowH, profile: profileText(profile), examples: '(none yet)',
@@ -82,14 +105,22 @@ export default {
 
     const calls = [];
     const results = new Map();
+    const checks = { bad: 0, coerced: 0 };
     let backupUsed = false;
     const modelVersions = new Set();
+    const deadline = Date.now() + JUDGE.budgetMs;
     // Judge `ids` with `role`. A truncated, timed-out or dropped call is split in half (depth <= 2),
-    // since shorter answers fail less; both halves are tried. Returns an error or null.
+    // since shorter answers fail less; both halves are tried. Dropped connections aren't retried at
+    // the same size (splitting replaces that), which also spares the judge model's daily quota.
+    // Returns an error or null.
     const SPLIT = /^(max_tokens|timeout|network:)/;
     const judgeIds = async (ids, role, depth = 0) => {
       if (!ids.length) return null;
-      const res = await ctx.llm.call({ stage: 'judge', role, system, user: userFor(ids), schema, maxOutputTokens: 65_536 });
+      if (Date.now() > deadline) return `time_budget (${JUDGE.budgetMs / 60_000} min for the judge stage)`;
+      const res = await ctx.llm.call({
+        stage: 'judge', role, system, user: userFor(ids), schema, thinkingLevel: role === 'judge' ? LLM.thinking.judge : LLM.thinking.judge_backup,
+        maxOutputTokens: 65_536, expectOutputTokens: 250 * ids.length + 4000, retryNetwork: false,
+      });
       calls.push({ role, n: ids.length, ok: res.ok, error: res.error });
       if (res.ok && res.entry.model_version) modelVersions.add(res.entry.model_version);
       if (!res.ok && SPLIT.test(res.error) && depth < 2 && ids.length > 1) {
@@ -100,7 +131,9 @@ export default {
       }
       if (!res.ok) return res.error;
       const checked = checkJudged(res.json, new Map(ids.map((sid) => [sid, blocks.get(sid)])), profile.interests);
-      for (const [sid, r] of checked.results) results.set(sid, r);
+      for (const [sid, r] of checked.results) results.set(sid, { ...r, judged_by: role });
+      checks.bad += checked.bad;
+      checks.coerced += checked.coerced;
       return null;
     };
     const chunkSize = Math.ceil(sids.size / JUDGE.chunks) || 1;
@@ -108,27 +141,34 @@ export default {
     const pending = () => [...sids.keys()].filter((sid) => !results.has(sid));
 
     const errors = await Promise.all(chunksOf([...sids.keys()]).map((c) => judgeIds(c, 'judge')));
-    let missing = pending();
-    if (missing.length && errors.every((e) => !e)) { await judgeIds(missing, 'judge'); missing = pending(); } // retry missing ids once
     let error = errors.find(Boolean) ?? null;
-    if (missing.length && error) { // the judge failed: the backup model judges what's left, in the same chunks
+    let missing = pending();
+    if (missing.length && !error) { // ids the judge left out: retried once
+      error = await judgeIds(missing, 'judge');
+      missing = pending();
+      if (missing.length) error ??= `the judge left out ${missing.length} ${missing.length === 1 ? 'story' : 'stories'} twice`;
+    }
+    if (missing.length) { // whatever is still unscored goes to the backup model, in the same chunk size
       backupUsed = true;
       const backupErrors = await Promise.all(chunksOf(missing).map((c) => judgeIds(c, 'bulk')));
       missing = pending();
       const backupError = backupErrors.find(Boolean);
-      error = backupError ? `${error}; backup: ${backupError}` : error;
+      if (backupError) error = `${error}; backup: ${backupError}`;
     }
 
     const flags = [];
     const failed = sids.size > 0 && missing.length === sids.size;
+    const byBackup = [...results.values()].filter((r) => r.judged_by === 'bulk').length;
     if (failed) flags.push({ level: 'failed', code: 'judge_failed', text: `Ranking failed today (${error ?? 'no scores returned'})` });
-    else if (backupUsed) flags.push({ level: 'degraded', code: 'judge_backup', text: 'Ranked by the backup model today' });
+    else if (backupUsed && byBackup) flags.push({ level: 'degraded', code: 'judge_backup', text: byBackup === results.size ? 'Ranked by the backup model today' : `${byBackup} of ${sids.size} stories ranked by the backup model today` });
+    if (!failed && missing.length) flags.push({ level: 'degraded', code: 'judge_partial', text: `${missing.length} of ${sids.size} stories could not be ranked today` });
     const judged = Object.fromEntries([...results].map(([sid, r]) => [sids.get(sid).story_id, { sid, ...r, story_id: sids.get(sid).story_id }]));
+    const thinking = `${LLM.thinking.judge}${backupUsed ? `/${LLM.thinking.judge_backup}` : ''}`;
     return {
       judged,
       unjudged: failed ? [] : missing.map((sid) => sids.get(sid).story_id),
-      judge_version: `j1:${backupUsed ? `${LLM.models.judge}+backup` : LLM.models.judge}:${[...modelVersions].sort().join('+') || 'none'}:${version}`,
-      backup_used: backupUsed, failed, error, calls,
+      judge_version: `j1:${backupUsed ? `${LLM.models.judge}+backup` : LLM.models.judge}:${thinking}:${[...modelVersions].sort().join('+') || 'none'}:${version}`,
+      backup_used: backupUsed, judged_by_backup: byBackup, failed, error, calls, checks,
       notices: flags.map((f) => ({ source: 'judge', level: 'warn', code: f.code, text: f.text })),
       flags,
     };

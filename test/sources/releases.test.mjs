@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import hfOrgs, { cleanReadme, orgsOf } from '../../engine/sources/hf_orgs.mjs';
+import hfOrgs, { cleanReadme, orgsOf, repoFacts } from '../../engine/sources/hf_orgs.mjs';
 import openrouter from '../../engine/sources/openrouter.mjs';
 import { VENDORS } from '../../engine/config.mjs';
 import { loadState, openSeen } from '../../engine/lib/state.mjs';
@@ -110,8 +110,14 @@ test('hf_orgs: after bootstrap, a repo created weeks ago but new to the list is 
   for (const id of ['Qwen/Qwen3.8-Flash-Next', 'Qwen/Qwen3.8-Flash-Next-GGUF', 'Qwen/Qwen-Image-2.1']) seen.add(id);
   const out = await runAdapter(hfOrgs, { stream: 'hf_orgs', now: QWEN_NOW, state, bodies: { hf_org_Qwen: fixture('hf_orgs', 'hf_org_Qwen.json') } });
   assert.deepEqual(out.items.map((i) => i.id), ['hf:Qwen/Qwen3.8-Max-Open']);
-  assert.equal(out.items[0].snippet, null, 'README missing in replay is fine (optional request)');
+  assert.equal(out.items[0].snippet, '[text-generation · 1 downloads]', 'README missing in replay is fine (optional request): the list facts remain');
   assert.ok(out.requests.some((r) => r.label === 'hf_readme_Qwen_Qwen3.8-Max-Open' && r.optional));
+});
+
+test("hf_orgs repoFacts: weights from a task, library or weight-file tag; another org's base model makes a derivative", () => {
+  assert.deepEqual(repoFacts({ id: 'inclusionAI/AI-Transparency', tags: ['documentation', 'transparency', 'en', 'zh', 'region:us'] }), { has_weights: false, derived_from: null });
+  assert.deepEqual(repoFacts({ id: 'inclusionAI/Qwen3.8-27B-singprobe', tags: ['safetensors', 'base_model:Qwen/Qwen3.8-27B', 'base_model:finetune:Qwen/Qwen3.8-27B'] }), { has_weights: true, derived_from: 'finetune of Qwen/Qwen3.8-27B' });
+  assert.equal(repoFacts({ id: 'Qwen/Qwen3.8-27B', pipeline_tag: 'text-generation', tags: ['base_model:finetune:Qwen/Qwen3.8-27B-Base'] }).derived_from, null, "a lab's own base model is not a derivative");
 });
 
 test('cleanReadme keeps intro and first table, and copes with empty input', () => {

@@ -1,9 +1,9 @@
-You extract the news events from one issue of AINews, a daily newsletter recapping what AI Twitter, Reddit and Discord discussed.
-Return the distinct real-world events or items the issue covers, most prominent first, at most {{max_events}}: a model or product release, paper, benchmark result, incident, deal or funding round, policy action, lawsuit, notable tool or repo, or a widely discussed essay. Cover the whole issue, including the Twitter, Reddit and Discord recap sections: a full weekday issue usually has 15 to 25 events.
+You extract the news events from one issue of AINews, a daily newsletter recapping what AI Twitter, Reddit and Discord discussed. A long issue comes in parts: extract only the events in the part you are given.
+Return every distinct real-world event or item in the text, most prominent first, at most {{max_events}}: a model or product release, paper, benchmark result, dataset, incident, deal or funding round, hire, policy action, lawsuit, notable tool or repo, or a widely discussed essay. Each bullet with its own link that describes one of these is an event. Cover every section, including Research, Benchmarks, Infra, the Reddit and Discord recaps and Top tweets.
 For each event:
-- title: <= 14 words, factual, present tense, plain English; name the actor and what happened.
-- summary: <= 40 words, only facts stated in the issue.
+- title: <= 14 words, factual, present tense, plain English; name the actor and what happened. Use "releases", "launches" or "announces" only if the issue presents the release as new. For benchmark results, rankings, pricing, availability, extras or reactions about something released earlier, say that instead ("Model X tops benchmark Y at 88%", "Lab Z publishes the RL code for model W").
+- summary: <= 40 words, only facts stated in the issue. Keep amounts, valuations and "reportedly" or "in talks" as the issue states them.
 - links: the numbers of the issue's links about this event (each link appears in the text as [n] right after its anchor text), most direct source first (the announcement, paper, repo or article), at most 6. Use only numbers that appear next to text about this event.
-- prominence: "lead" for the issue's top story (at most one), "featured" for events with their own heading or several sentences, "mentioned" for the rest.
-One event per real-world event: merge the issue's separate mentions of the same release into one event.
+- prominence: "lead" for the issue's top story (at most one, and only in the issue's first part), "featured" for events with their own heading or several sentences, "mentioned" for the rest.
+One event per real-world event: merge the text's separate mentions of the same release into one event. A related but different item (another paper, a ranking) is a separate event; third-party evidence or reporting about the same incident stays with it.
 Skip the newsletter's own news, sponsors, events, subscribe prompts, podcasts it promotes, and memes.

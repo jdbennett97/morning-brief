@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { SELECT } from '../../engine/config.mjs';
 import { parseVersion, placeStory, select, versionBump } from '../../engine/stages/select.mjs';
 
 // Minimal assembled stories and judge rows (the fields select reads).
@@ -8,7 +9,7 @@ const story = (id, f = {}) => ({
   model_ids: f.model_ids ?? f.official_model_ids ?? [], official_model_ids: f.official_model_ids ?? [],
   evidence: { band: f.band ?? 'low', evidence_score: f.score ?? 0 },
   official: { artifacts: f.artifacts ?? [], independent_confirmations: f.conf ?? 0, tier1_vendor: f.tier1 ?? false },
-  memory: { status: f.memory ?? 'new' },
+  memory: { status: f.memory ?? 'new' }, keys: f.keys ?? [], model_dates: f.model_dates ?? [],
 });
 const jr = (f = {}) => ({
   importance: 2, relevance: 3, matched_interest: 'strong: large language models', event_type: 'research', release_class: 'not_a_release',
@@ -146,4 +147,95 @@ test('parseVersion and versionBump', () => {
   assert.equal(versionBump(s, ['claude-opus-5-5', 'claude-opus-5']), true, 'its own id (already in today\'s seen-set) does not count against it');
   assert.equal(versionBump(s, ['claude-opus-5-5-fast', 'claude-opus-5']), false, 'the same version already known under another name is not a bump');
   assert.equal(versionBump({ official_model_ids: ['brand-new-1'] }, []), false, 'a line never seen before is not a bump');
+});
+
+// ---- M0c review fixes -----------------------------------------------------------------------
+
+const md = (id, at, known = true) => ({ id, at, known });
+const CUT = '2026-09-23T06:34:00Z'; // the window start minus a day
+const release = (f = {}) => jr({ importance: 5, relevance: 5, event_type: 'model_release', release_class: 'new_version', ...f });
+
+test('stale releases: coverage naming only models listed before the window is not Big news and gets no popularity bump', () => {
+  const s = story('cov', { band: 'high', model_dates: [md('claude-opus-5-5', '2026-09-22T16:32:00Z')] });
+  const p = placeStory(s, release(), [], { staleBefore: CUT });
+  assert.deepEqual([p.placement, p.I, p.rules], ['worth', 4, ['stale_release']]);
+  assert.equal(placeStory(s, release({ importance: 3 }), [], { staleBefore: CUT }).I, 3, 'no bump from I3 on a high band');
+  assert.equal(placeStory(story('old', { model_dates: [md('old-model-1', null)] }), release(), [], { staleBefore: CUT }).I, 4, 'known from an earlier run');
+  // Not stale: a model nothing lists yet, an official artifact today, or an event that isn't a release.
+  const fresh = story('new', { model_dates: [md('claude-opus-5-5', '2026-09-22T16:32:00Z'), md('claude-opus-5-6', null, false)] });
+  assert.equal(placeStory(fresh, release(), [], { staleBefore: CUT }).placement, 'big');
+  const withArt = story('art', { artifacts: [art('changelog', 'anthropic')], model_dates: [md('claude-opus-5-5', '2026-09-22T16:32:00Z')] });
+  assert.ok(!placeStory(withArt, release(), [], { staleBefore: CUT }).rules.includes('stale_release'), 'a changelog entry today is fresh evidence');
+  const feature = story('live', { vendor: 'google', tier1: true, artifacts: [art('lab_post', 'google')], model_dates: [md('gemini-3-8-live', '2026-09-15T00:00:00Z')] });
+  assert.deepEqual(placeStory(feature, release(), [], { staleBefore: CUT }).rules, ['stale_release'], 'a lab post about a model named last week is not a release');
+  assert.ok(!placeStory(s, jr({ importance: 4, relevance: 5, event_type: 'safety_incident' }), [], { staleBefore: CUT }).rules.includes('stale_release'));
+});
+
+test('release rule: a lab post alone confirms a release only if it names a model first seen in this window', () => {
+  const j = release({ importance: 3 });
+  const feature = story('live', { vendor: 'google', tier1: true, artifacts: [art('lab_post', 'google')], model_dates: [md('gemini-3-8-live', '2026-09-15T00:00:00Z')] });
+  assert.equal(placeStory(feature, j, [], { staleBefore: CUT }).placement, 'worth', 'a feature for a model announced last week');
+  const launch = story('pro', { vendor: 'google', tier1: true, artifacts: [art('lab_post', 'google')], model_dates: [md('gemini-3-9-pro', '2026-09-24T16:00:00Z')] });
+  assert.deepEqual(placeStory(launch, j, [], { staleBefore: CUT }).rules, ['release_rule']);
+});
+
+test('a top lab with no changelog feed: its own OpenRouter listing plus a version bump confirms the release', () => {
+  const s = story('muse', { vendor: 'meta', tier1: true, artifacts: [art('openrouter_new', 'meta')], conf: 1, official_model_ids: ['muse-spark-1-3'] });
+  assert.deepEqual(placeStory(s, release({ importance: 3 }), ['muse-spark-1-2', 'muse-spark-1-3']).rules, ['release_rule']);
+  assert.deepEqual(placeStory(s, release({ importance: 3, release_class: 'notable_model' }), ['muse-spark-1-2']).rules, ['guard_fired'], 'the guard catches a mislabeled one');
+  const openai = story('oa', { vendor: 'openai', tier1: true, artifacts: [art('openrouter_new', 'openai')], conf: 1, official_model_ids: ['gpt-6-5'] });
+  assert.equal(placeStory(openai, release({ importance: 3 }), ['gpt-6']).placement, 'worth', 'OpenAI has a changelog: a listing alone is not its confirmation');
+});
+
+test('open-weights rule: needs a repo with weights that is not a derivative, and a top lab or the judge at 4+', () => {
+  const j = (importance) => jr({ importance, relevance: 4, event_type: 'model_release', release_class: 'major_open_weights' });
+  const hf = (f = {}) => ({ kind: 'hf_org_new', vendor: 'inclusionai', ref: 'r', weights: true, derived_from: null, ...f });
+  assert.equal(placeStory(story('docs', { vendor: 'inclusionai', artifacts: [hf({ weights: false })] }), j(4), []).placement, 'worth', 'a docs repo has no weights');
+  assert.equal(placeStory(story('low', { vendor: 'inclusionai', artifacts: [hf()] }), j(3), []).placement, 'worth', 'outside the top labs the judge must say 4+');
+  assert.equal(placeStory(story('ok', { vendor: 'inclusionai', artifacts: [hf()] }), j(4), []).placement, 'big');
+  assert.equal(placeStory(story('top', { vendor: 'qwen', tier1: true, artifacts: [hf({ vendor: 'qwen' })] }), j(3), []).placement, 'big');
+  const ft = placeStory(story('ft', { vendor: 'inclusionai', artifacts: [hf({ derived_from: 'finetune of Qwen/Qwen3.8-27B' })] }), jr({ importance: 3, relevance: 5, event_type: 'model_release', release_class: 'notable_model' }), []);
+  assert.deepEqual([ft.I, ft.rules], [2, ['derivative_cap']]);
+});
+
+test('overflow headlines listed on an earlier day are left out before the counts and the banner', () => {
+  const pairs = Array.from({ length: 4 }, (_, i) => [story(`w${i}`, { score: 10 - i, keys: [`url:https://a.com/${i}`] }), jr({ importance: 4, relevance: 4 })]);
+  pairs.push([story('big'), release()]);
+  const out = run(pairs, { conf: { ...SELECT, cardBudget: 3 }, listedKeys: new Set(['url:https://a.com/3']) });
+  assert.deepEqual(out.tiers.overflow, []);
+  assert.equal(out.placements.w3.below_reason, 'listed_before');
+  assert.deepEqual([out.counts.cleared, out.counts.overflow, out.day_type, out.banner], [4, 0, 'normal', null]);
+});
+
+test('busy means more Worth stories than card slots: an off-profile I4 in the overflow list alone is not a busy day', () => {
+  const out = run([[story('b'), release()], [story('w1'), jr({ importance: 4, relevance: 4 })], [story('w2'), jr({ importance: 4, relevance: 4 })], [story('off'), jr({ importance: 4, relevance: 2, matched_interest: 'none' })]], { conf: { ...SELECT, cardBudget: 3 } });
+  assert.deepEqual([out.counts.cleared, out.tiers.overflow, out.day_type, out.banner], [4, ['off'], 'normal', null]);
+});
+
+test('sanity: when most AI stories are rated 3+, scoring is flagged as inflated (degraded)', () => {
+  const pairs = Array.from({ length: 20 }, (_, i) => [story(`s${i}`), jr({ importance: i < 10 ? 3 : 2, relevance: 2, matched_interest: 'none' })]);
+  const out = run(pairs);
+  assert.equal(out.sanity.i3plus_share, 0.5);
+  assert.ok(out.flags.some((f) => f.code === 'inflated' && f.level === 'degraded'));
+  assert.ok(!run(pairs.map(([s, j], i) => [s, { ...j, importance: i < 5 ? 3 : 2 }])).flags.some((f) => f.code === 'inflated'));
+});
+
+test('a story the judge left unscored is listed unranked if code alone confirms a release; the failure banner shows only the first error', () => {
+  const rel = story('rel', { vendor: 'openai', tier1: true, artifacts: [art('openrouter_new', 'openai'), art('changelog', 'openai')], conf: 2, official_model_ids: ['gpt-6-5'] });
+  assert.deepEqual(select([rel, story('x')], { judged: { x: jr() }, failed: false }, { knownIds: ['gpt-6'] }).tiers.unranked, ['rel']);
+  const err = 'quota_exhausted (GenerateRequestsPerDayPerProjectPerModel-FreeTier: 20); daily quotas reset at midnight Pacific; backup: HTTP 400: API key not valid.';
+  assert.equal(select([story('n')], { judged: {}, failed: true, error: err }).banner, 'Ranking failed today (quota_exhausted (GenerateRequestsPerDayPerProjectPerModel-FreeTier: 20)). Nothing is shown rather than unranked headlines.');
+  const long = select([story('n')], { judged: {}, failed: true, error: `network: ${'word '.repeat(30)}` }).banner;
+  assert.match(long, /^Ranking failed today \(network: word( word)*…\)\./, 'a long error is cut at a word');
+});
+
+test('release monitor: top-lab posts are listed without a notice; a Big release with no artifact gets one; artifact-less releases merge through their model\'s vendor', () => {
+  const post = story('post', { vendor: 'google', tier1: true, artifacts: [art('lab_post', 'google')] });
+  const out = run([[post, jr({ importance: 3, relevance: 3 })], [story('bare'), release()]]);
+  assert.deepEqual(out.release_monitor.map((r) => [r.story_id, r.kind]), [['post', 'post'], ['bare', 'no_artifact']]);
+  assert.deepEqual(out.notices.map((n) => n.code), ['big_no_artifact']);
+  const a = { ...story('a', { model_ids: ['claude-opus-5-5'] }), model_vendor: 'anthropic' };
+  const b = { ...story('b', { model_ids: ['claude-opus-5-5'] }), model_vendor: 'anthropic' };
+  const merged = run([[a, release()], [b, release()]]);
+  assert.equal(merged.tiers.big.length, 1);
 });

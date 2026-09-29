@@ -9,14 +9,15 @@
 //   node tools/backfill.mjs 2026-08-31 2026-09-24 --official
 //   node tools/backtest.mjs 2026-08-31 2026-09-24            -> out/backtest/<first>_<last>/report.json
 //   --no-judge   stop after group and assemble (e.g. while the judge's daily quota is used up)
+//   --refresh    redo fetch, normalize and assemble from the recordings (no LLM calls), keeping
+//                each day's saved grouping; needed after a code change to those stages
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LLM } from '../engine/config.mjs';
+import { LLM, PROFILE_PATH, SELECT } from '../engine/config.mjs';
 import { createLlm } from '../engine/lib/llm.mjs';
 import { loadProfile } from '../engine/lib/profile.mjs';
-import { PROFILE_PATH } from '../engine/config.mjs';
 import judgeStage from '../engine/stages/judge.mjs';
 import { select } from '../engine/stages/select.mjs';
 
@@ -34,6 +35,8 @@ const MUST_NOT_BIG = { 'GLM 5.3 Prime': /glm[- ]?5[.-]3[- ]?prime/i, 'Space Bunn
 
 const [from, to] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const NO_JUDGE = process.argv.includes('--no-judge');
+const REFRESH = process.argv.includes('--refresh');
+const ONLY = 'openrouter,hf_orgs,labwatch';
 if (!from || !to) { console.error('usage: node tools/backtest.mjs <first YYYY-MM-DD> <last YYYY-MM-DD>'); process.exitCode = 1; } else process.exitCode = await main();
 
 async function main() {
@@ -45,23 +48,33 @@ async function main() {
 
   // 1. Each day through group and assemble (one bulk call per day), skipping days already done.
   const perDay = {};
+  const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
   for (const day of days) {
     const rec = path.join('out', 'backfill', `${day}-official`);
     const runDir = path.join(outDir, day);
     const assembled = path.join(runDir, '05-assemble.json');
-    if (!fs.existsSync(assembled)) {
-      execFileSync(process.execPath, ['engine/run.mjs', '--replay', rec, '--only', 'openrouter,hf_orgs,labwatch', '--until', 'assemble', '--out', runDir], { stdio: 'inherit' });
+    const run = (...args) => execFileSync(process.execPath, ['engine/run.mjs', '--replay', rec, '--only', ONLY, ...args, '--out', runDir], { stdio: 'inherit' });
+    if (!fs.existsSync(assembled)) run('--until', 'assemble');
+    else if (REFRESH) {
+      // Fetch and normalize are deterministic from the recording; the saved grouping still applies
+      // as long as the units come out the same.
+      const before = read(path.join(runDir, '03-normalize.json')).units.map((u) => u.title);
+      run('--until', 'normalize');
+      const after = read(path.join(runDir, '03-normalize.json')).units.map((u) => u.title);
+      if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error(`${day}: units changed; delete ${runDir} to regroup`);
+      run('--from', 'assemble', '--until', 'assemble');
     }
-    perDay[day] = { fetch: JSON.parse(fs.readFileSync(path.join(runDir, '01-fetch.json'), 'utf8')), assemble: JSON.parse(fs.readFileSync(assembled, 'utf8')) };
+    perDay[day] = { fetch: read(path.join(runDir, '01-fetch.json')), assemble: read(assembled) };
   }
 
   if (NO_JUDGE) { console.log(`grouped ${days.length} days; stopping before the judge (--no-judge)`); return 0; }
 
-  // 2. Judge every distinct story once (the same release shows on consecutive days of 48 h windows).
+  // 2. Judge every distinct story once (the same release shows on consecutive days of 48 h windows),
+  // each against the window of the first day it appears (its model dates read "before this window" or not).
   const byKeys = new Map();
   for (const day of days) for (const s of perDay[day].assemble.stories) {
-    const k = s.keys.join(' ');
-    if (!byKeys.has(k)) byKeys.set(k, { ...s, story_id: `bt${byKeys.size + 1}` });
+    const k = s.keys.join(' ') || s.item_ids.join(' ');
+    if (!byKeys.has(k)) byKeys.set(k, { ...s, story_id: `bt${byKeys.size + 1}`, window_since: perDay[day].fetch.since });
   }
   const judgedFile = path.join(outDir, 'judge.json');
   let judge = fs.existsSync(judgedFile) ? JSON.parse(fs.readFileSync(judgedFile, 'utf8')) : null;
@@ -77,9 +90,10 @@ async function main() {
   // 3. Select per day, with that day's known model ids; then find each L1 release.
   const placements = [];
   for (const day of days) {
-    const stories = perDay[day].assemble.stories.map((s) => ({ ...s, story_id: byKeys.get(s.keys.join(' ')).story_id }));
+    const stories = perDay[day].assemble.stories.map((s) => ({ ...s, story_id: byKeys.get(s.keys.join(' ') || s.item_ids.join(' ')).story_id }));
     const judged = Object.fromEntries(stories.map((s) => [s.story_id, judge.judged[s.story_id]]).filter(([, j]) => j));
-    const out = select(stories, { judged, failed: false }, { knownIds: perDay[day].fetch.known_model_ids ?? [] });
+    const staleBefore = new Date(new Date(perDay[day].fetch.since).getTime() - SELECT.staleModelHours * 3600e3).toISOString();
+    const out = select(stories, { judged, failed: false }, { knownIds: perDay[day].fetch.known_model_ids ?? [], staleBefore });
     for (const s of stories) {
       const text = [s.headline, ...s.model_ids, ...s.lab_watch].join(' ');
       const p = out.placements[s.story_id];

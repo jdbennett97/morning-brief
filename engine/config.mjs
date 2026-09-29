@@ -99,11 +99,17 @@ export const LLM = {
   models: { judge: 'gemini-3.8-flash', bulk: 'gemini-3.5-flash-lite' },
   // Always sent explicitly. Measured on the 9/25 replay: Flash-Lite at `low` used no thinking and grouped
   // by topic; `high` fixed most wrong merges (30 s). Extraction at `medium` found 15 events, not 8.
-  thinking: { judge: 'low', bulk: 'low', group: 'high', extract: 'medium' },
+  // judge_backup: the bulk model when it judges (M0c gate 5 measures low vs medium for both judges).
+  thinking: { judge: 'low', judge_backup: 'low', bulk: 'low', group: 'high', extract: 'medium' },
   roles: { group: 'bulk' }, // which model groups
   timeoutMs: { judge: 240_000, bulk: 150_000 },
   maxCallsPerRun: 30,
-  maxTokensPerRun: { input: 250_000, output: 80_000 },
+  // HTTP requests, retries included: the free tier allows gemini-3.8-flash 20 a day, and failed
+  // attempts count. 8 = 2 chunks x 4 attempts; a normal run sends 2-3.
+  maxRequestsPerRun: { 'gemini-3.8-flash': 8 },
+  // Output counts thinking tokens. Measured days have 130-180 stories (the design assumed ~80):
+  // about 62K without judge thinking. 120K is $0.45 at the paid judge price, the per-run cost cap.
+  maxTokensPerRun: { input: 250_000, output: 120_000 },
   backoffS: [5, 15, 45], // 4 attempts on 429/500/503/504 or a network error, ±20% jitter
   maxRetryAfterS: 60,
   // Paid prices per million tokens [in, out], to show what a run would cost after an upgrade; the free tier is $0.
@@ -112,8 +118,9 @@ export const LLM = {
 
 export const PROFILE_PATH = 'interests.md'; // Strong / Some / Avoid / Tone lines (§5.2)
 
-// AINews extraction (§3.2 step 1): one issue -> at most this many events.
-export const AINEWS = { maxEvents: 25 };
+// AINews extraction (§3.2 step 1): an issue is cut into parts of about partChars at its section
+// headings (issues run 20-31K characters: 2-3 parts), one call per part, at most maxEvents each.
+export const AINEWS = { maxEvents: 25, partChars: 12_000 };
 
 // Group and screen (§3.3).
 export const GROUP = { maxStoryUnits: 40, keepRate: [0.4, 0.9], recentDays: 14 };
@@ -128,11 +135,16 @@ export const POPULARITY = {
   // AINews: a lead or featured event is strong, never very strong
 };
 
-// Judge (§3.5): chunks judged in parallel; members shown per story.
-export const JUDGE = { chunks: 2, maxMembers: 5, snippetChars: 300 };
+// Judge (§3.5): chunks judged in parallel; members shown per story; a wall-clock budget for the
+// whole stage, so a run of dropped connections ends as a backup or failed edition inside CI's
+// 30-minute job instead of crashing it.
+export const JUDGE = { chunks: 2, maxMembers: 5, snippetChars: 300, budgetMs: 12 * 60_000 };
 
-// Select (§3.6).
-export const SELECT = { cardBudget: 8, laneMax: 2, bigNoticeOver: 4 };
+// Select (§3.6). staleModelHours: a model first listed this long before the window opened is
+// not new today (a 1-day buffer, since OpenRouter sometimes lists a model a day before launch).
+// inflatedShare: the share of AI stories rated 3+ above which scoring looks inflated (provisional,
+// to be fitted on the backfilled September days).
+export const SELECT = { cardBudget: 8, laneMax: 2, bigNoticeOver: 4, staleModelHours: 24, inflatedShare: 0.35 };
 
 // Cards (§3.7): article text read per card, and how many other member URLs to try.
 export const CARDS = { articleChars: 6000, fallbackUrls: 2 };

@@ -1,0 +1,67 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { makeItem } from '../../engine/lib/item.mjs';
+import { memoryIndex } from '../../engine/lib/memory.mjs';
+import { titleIndex } from '../../engine/lib/models.mjs';
+import { assembleStory, itemDate, kindOf } from '../../engine/stages/assemble.mjs';
+import { normalize } from '../../engine/stages/normalize.mjs';
+
+let seq = 0;
+const item = (f) => makeItem({ id: `x:${++seq}`, source: 'hn', family: 'community', first_seen_at: '2026-09-25T13:05:00Z', title: 'T', url: `https://site${seq}.com/p`, engagement: { points: 30, comments: 5 }, ...f });
+const ctxOf = (n, extra = {}) => ({ edition: '2026-09-25', memory: {}, idx: memoryIndex({}, '2026-09-25'), itemsById: new Map(n.items.map((i) => [i.id, i])), unitsById: new Map(n.units.map((u) => [u.uid, u])), ...extra });
+const storyOf = (items, g = {}, extra = {}) => {
+  const n = normalize(items);
+  return assembleStory({ gid: 'g1', unit_ids: n.units.map((u) => u.uid), headline: 'H', orgs: [], models: [], continues: null, ...g }, ctxOf(n, extra));
+};
+
+test('itemDate: an X post is dated by its status id, anything else by its own date', () => {
+  const at = new Date('2026-09-23T17:46:00.000Z').getTime();
+  const id = ((BigInt(at) - 1288834974657n) << 22n).toString();
+  assert.equal(itemDate({ url: `https://x.com/bfl_ai/status/${id}` }), '2026-09-23T17:46:00.000Z');
+  assert.equal(itemDate({ url: 'https://example.com/a', published_at: '2026-09-24T00:00:00.000Z' }), '2026-09-24T00:00:00.000Z');
+});
+
+test('kindOf: HF papers are papers, and a repo on huggingface.co or github.com is not a vendor\'s own site', () => {
+  assert.equal(kindOf({ family: 'research', domain: 'huggingface.co', url: 'https://huggingface.co/papers/2609.1' }), 'paper');
+  assert.equal(kindOf({ family: 'community', domain: 'huggingface.co', url: 'https://huggingface.co/FreedomIntelligence/HuatuoGPT-3-27B' }), 'news');
+  assert.equal(kindOf({ family: 'community', domain: 'openai.com', url: 'https://openai.com/index/x' }), 'primary');
+});
+
+test('a community post the grouping call merged in never becomes the story\'s primary link', () => {
+  const s = storyOf([
+    item({ title: 'Opus X is good at explainer videos', url: 'https://launchvideo.io', engagement: { points: 378, comments: 50 } }),
+    item({ source: 'ainews', family: 'social', title: 'Anthropic releases Opus X', url: 'https://x.com/AnthropicAI/status/1838000000000000000', engagement: { prominence: 'featured' } }),
+  ], { headline: 'Anthropic releases Opus X' });
+  assert.equal(s.primary.url, 'https://x.com/AnthropicAI/status/1838000000000000000');
+  assert.equal(s.members[0].source, 'ainews', 'and the judge sees the launch first');
+});
+
+test('a story with no identity keys gets an id from its item ids; a shared changelog page is not a member URL', () => {
+  const changelog = (id, title) => item({ id, source: 'labwatch', family: 'official', official_kind: 'changelog', vendor: 'anthropic', title, url: 'https://platform.claude.com/docs/en/release-notes/overview', extra: { shared_page: true } });
+  const a = storyOf([changelog('lab:claude:a', 'Compliance API')]);
+  const b = storyOf([changelog('lab:claude:b', 'Billing for refusals')]);
+  assert.deepEqual(a.keys, []);
+  assert.notEqual(a.story_id, b.story_id);
+  assert.notEqual(a.story_id, 's_20260925_da39a3', 'not the hash of nothing');
+  assert.deepEqual(a.member_urls, []);
+});
+
+test("the story's vendor is its majority artifact vendor; only that vendor counts as a top lab and as confirmation", () => {
+  const s = storyOf([
+    item({ source: 'hf_orgs', family: 'official', official_kind: 'weights', vendor: 'nvidia', title: 'nvidia/Nemo-X', url: 'https://huggingface.co/nvidia/Nemo-X', model_ids: ['nvidia/Nemo-X'] }),
+    item({ source: 'labwatch', family: 'official', official_kind: 'lab_post', vendor: 'nvidia', title: 'Introducing Nemo X', url: 'https://nvidia.com/blog/nemo-x' }),
+    item({ source: 'openrouter', family: 'official', official_kind: 'model_catalog', vendor: 'meta', title: 'Meta: Nemo X', url: 'https://openrouter.ai/meta/nemo-x', model_ids: ['meta/nemo-x'] }),
+  ], { headline: 'NVIDIA releases Nemo X' });
+  assert.equal(s.vendor, 'nvidia');
+  assert.equal(s.official.tier1_vendor, false, 'one top-lab listing does not make an NVIDIA story a top-lab release');
+  assert.equal(s.official.independent_confirmations, 1);
+});
+
+test('named models carry when each was first listed: from grouping, official ids and known ids in the headline', () => {
+  const known = { 'mimo-v2-6-pro': { at: '2026-09-21T20:07:00Z', vendor: 'xiaomi' } };
+  const s = storyOf([item({ source: 'ainews', family: 'social', title: 'Xiaomi releases MiMo-V2.6-Pro under MIT', url: 'https://x.com/a/status/1838000000000000000' })],
+    { headline: 'Xiaomi releases MiMo-V2.6-Pro under MIT' }, { known, knownIds: Object.keys(known), titles: titleIndex([]) });
+  assert.deepEqual(s.model_dates, [{ id: 'mimo-v2-6-pro', at: '2026-09-21T20:07:00Z', known: true }]);
+  assert.equal(s.model_vendor, 'xiaomi');
+  assert.match(s.members[0].date, /^20\d\d-/);
+});

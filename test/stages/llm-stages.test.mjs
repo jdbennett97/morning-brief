@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import ainews from '../../engine/sources/ainews.mjs';
 import { makeItem } from '../../engine/lib/item.mjs';
 import { parseProfile } from '../../engine/lib/profile.mjs';
-import extractStage from '../../engine/stages/extract.mjs';
-import groupStage, { checkGrouping, recentShown, unitLines } from '../../engine/stages/group.mjs';
-import judgeStage, { checkJudged, seededShuffle } from '../../engine/stages/judge.mjs';
+import extractStage, { issueParts } from '../../engine/stages/extract.mjs';
+import groupStage, { checkGrouping, recentShown, suspectMerges, unitLines, urlWords } from '../../engine/stages/group.mjs';
+import judgeStage, { checkJudged, seededShuffle, storyBlock } from '../../engine/stages/judge.mjs';
 import { normalize } from '../../engine/stages/normalize.mjs';
 import { fakeLlm, fixture, runAdapter } from '../helpers.mjs';
 
@@ -37,6 +37,26 @@ test('extract: a failed call leaves a notice and no events', async () => {
   const out = await extractStage.run({ llm: fakeLlm(() => ({ error: 'HTTP 503: overloaded' })) }, { fetch: { items: fetched.items } });
   assert.equal(out.items.filter((i) => i.source === 'ainews').length, 0);
   assert.match(out.notices[0].text, /AINews extraction failed/);
+});
+
+test('extract: a long issue is cut at its section headings, one call per part; an event two parts both cite is one; image links are dropped', async () => {
+  const text = ['intro', `## A\n${'a'.repeat(7000)} [2] [3]`, `## B\n${'b'.repeat(7000)} [2] [4]`].join('\n');
+  assert.equal(issueParts(text, 12_000).length, 2);
+  assert.equal(issueParts(`${text}\n## C\nshort`, 12_000).length, 2, 'a short tail joins the part before');
+  const issue = makeItem({
+    id: 'ainews:x', source: 'ainews', family: 'social', title: '[AINews] X', url: 'https://www.latent.space/p/x', published_at: '2026-09-25T00:00:00Z',
+    extra: { needs_extraction: true, text, links: ['https://a.com/1', 'https://b.com/2', 'https://i.redd.it/img.jpg', 'https://d.com/4'] },
+  });
+  const llm = fakeLlm((req) => (/part 1 of 2/.test(req.user)
+    ? { events: [{ title: 'Lab releases Model X', summary: 's', links: [2, 3], prominence: 'lead' }] }
+    : { events: [{ title: 'Model X tops a benchmark', summary: 's', links: [2, 4], prominence: 'lead' }, { title: 'Other thing', summary: 's', links: [4], prominence: 'mentioned' }] }));
+  const out = await extractStage.run({ llm }, { fetch: { items: [issue] } });
+  assert.equal(llm.requests.length, 2);
+  assert.deepEqual(out.items.map((i) => [i.title, i.url, i.aliases, i.engagement.prominence]), [
+    ['Lab releases Model X', 'https://b.com/2', ['https://d.com/4'], 'lead'],
+    ['Other thing', 'https://d.com/4', [], 'mentioned'],
+  ]);
+  assert.deepEqual(out.issues[0], { issue: 'ainews:x', parts: 2, events: 2, error: null });
 });
 
 // ---- group and screen ---------------------------------------------------------------------
@@ -76,16 +96,22 @@ test('group: a story with more than 40 units is split back into its units', () =
   assert.equal(r.stats.split, 1);
 });
 
-test('group stage: a failed call makes every unit its own story and degrades the run; keeping every unit trips the keep-rate check', async () => {
-  const items = [item({ title: 'a' }), item({ title: 'b' }), item({ title: 'c' })];
+test('group stage: a failed call makes every unit its own story and degrades the run; the model keeping every droppable unit trips the keep-rate check', async () => {
+  const items = Array.from({ length: 24 }, (_, i) => item({ title: `t${i}` }));
   const n = normalize(items);
   const ctx = { edition: '2026-09-25', state: { stories: {} } };
   const failed = await groupStage.run({ ...ctx, llm: fakeLlm(() => ({ error: 'HTTP 400: API key not valid.' })) }, { normalize: n });
-  assert.equal(failed.stories.length, 3);
+  assert.equal(failed.stories.length, 24);
   assert.equal(failed.flags[0].code, 'group_fallback');
   const kept = await groupStage.run({ ...ctx, llm: fakeLlm(() => ({ stories: [], dropped: [] })) }, { normalize: n });
-  assert.equal(kept.stories.length, 3);
+  assert.equal(kept.stories.length, 24);
   assert.deepEqual(kept.flags.map((x) => x.code), ['keep_rate'], 'keeping 100% of units is outside 40-90%');
+  assert.equal(kept.stats.llm_keep_rate, 1);
+  // Official units can't be dropped, so a run of release streams alone is not checked (always 100%).
+  const official = normalize(Array.from({ length: 24 }, (_, i) => item({ source: 'openrouter', family: 'official', official_kind: 'model_catalog', vendor: 'openai', title: `m${i}`, url: `https://openrouter.ai/openai/m-${i}` })));
+  const rel = await groupStage.run({ ...ctx, llm: fakeLlm(() => ({ stories: [], dropped: [] })) }, { normalize: official });
+  assert.deepEqual(rel.flags, []);
+  assert.equal(rel.stats.droppable, 0);
 });
 
 test('group: RECENT lists stories shown before this edition within 14 days; official units come first in UNITS', () => {
@@ -94,6 +120,28 @@ test('group: RECENT lists stories shown before this edition within 14 days; offi
   const n = normalize([item({ title: 'news' }), item({ source: 'labwatch', family: 'official', official_kind: 'lab_post', vendor: 'openai', title: 'Lab post', url: 'https://openai.com/index/x' })]);
   const lines = unitLines(n.units, new Map(n.items.map((i) => [i.id, i])));
   assert.match(lines[0], /\| \[official\] \| openai\.com \| Lab post \|\|/);
+});
+
+test('group: a unit with no snippet shows its URL path words, and the AI-terms restore guard reads them', () => {
+  const url = 'https://www.tomshardware.com/tech-industry/artificial-intelligence/used-books-sent-to-the-us-for-ai-scanning-12345';
+  assert.equal(urlWords(url), 'tech industry artificial intelligence used books sent to the us for ai scanning');
+  const n = normalize([item({ title: 'Japanese used bookstores see 5x sales surge', url })]);
+  assert.match(unitLines(n.units, new Map(n.items.map((i) => [i.id, i])))[0], /\|\| \(url: tech industry artificial intelligence/);
+  const r = checkGrouping({ stories: [], dropped: [{ uid: n.units[0].uid, reason: 'not_ai' }] }, n.units);
+  assert.equal(r.stats.restored, 1);
+});
+
+test('group: merges worth a check are a community post from a site that is not a platform, outlet or lab, and a modality next to units without one', () => {
+  const unitsById = new Map([
+    ['u1', { uid: 'u1', families: ['official'], url: 'https://www.anthropic.com/news/x', title: 'Introducing Claude X' }],
+    ['u2', { uid: 'u2', families: ['community'], url: 'https://launchvideo.io', title: 'Claude X is good at explainer videos' }],
+    ['u3', { uid: 'u3', families: ['community'], url: 'https://news.ycombinator.com/item?id=1', title: 'Claude X' }],
+    ['u4', { uid: 'u4', families: ['social'], url: 'https://x.com/a/status/1', title: 'Gemini 3.8 Flash TTS is generally available' }],
+    ['u5', { uid: 'u5', families: ['social'], url: 'https://x.com/b/status/2', title: 'Gemini 3.8 Flash scores 41 on an index' }],
+  ]);
+  const stories = [{ gid: 'g1', unit_ids: ['u1', 'u2', 'u3'], origin: 'llm', headline: 'h1' }, { gid: 'g2', unit_ids: ['u4', 'u5'], origin: 'llm', headline: 'h2' }];
+  const out = suspectMerges(stories, unitsById, { isVendorDomain: (h) => h === 'anthropic.com' });
+  assert.deepEqual(out.map((x) => [x.gid, x.uid]), [['g1', 'u2'], ['g2', 'u4']]);
 });
 
 // ---- judge ----------------------------------------------------------------------------------
@@ -150,6 +198,37 @@ test('checkJudged rejects unknown ids, duplicates and invalid scores; unknown in
   assert.equal(r.bad, 3);
   assert.deepEqual(r.missing, ['S02']);
   assert.equal(r.results.get('S01').matched_interest, 'none');
+});
+
+test('judge: ids still missing after the retry go to the backup, which reports its share; stories nobody scored are flagged', async () => {
+  let n = 0;
+  const llm = fakeLlm((req) => {
+    const ids = sidsIn(req.user);
+    if (req.role !== 'judge') return answer(ids);
+    n++;
+    return n <= 2 ? answer(ids.slice(1)) : { error: 'HTTP 503: overloaded' }; // each chunk drops one story; the retry fails
+  });
+  const out = await judgeStage.run(jctx(llm), { assemble: { stories: ['a', 'b', 'c', 'd'].map(story) } });
+  assert.equal(Object.keys(out.judged).length, 4);
+  assert.deepEqual(out.flags.map((f) => f.text), ['2 of 4 stories ranked by the backup model today']);
+  assert.equal(Object.values(out.judged).filter((j) => j.judged_by === 'bulk').length, 2);
+  assert.equal(llm.requests.find((r) => r.role === 'bulk').retryNetwork, false, 'the judge splits dropped calls instead of retrying them');
+  const lost = fakeLlm((req) => (req.role === 'judge' ? answer(sidsIn(req.user).slice(1)) : { error: 'HTTP 500' }));
+  const p = await judgeStage.run(jctx(lost), { assemble: { stories: ['a', 'b', 'c', 'd'].map(story) } });
+  assert.equal(p.failed, false);
+  assert.deepEqual(p.flags.map((f) => [f.code, f.text]), [['judge_partial', '1 of 4 stories could not be ranked today']]);
+  assert.equal(p.unjudged.length, 1);
+});
+
+test('judge: a story block shows when each named model was first listed, each member\'s date and an X post\'s account', () => {
+  const s = {
+    ...story('a'),
+    model_dates: [{ id: 'claude-opus-5-5', at: '2026-09-22T16:32:00Z', known: true }, { id: 'claude-opus-5-6', at: null, known: false }],
+    members: [{ id: 'x1', kind: 'discussion', domain: 'x.com', url: 'https://x.com/AnthropicAI/status/1838000000000000000', date: '2026-09-23T10:00:00Z', title: 'T' }],
+  };
+  const { text } = storyBlock(s, 'S01', '2026-09-24T06:34:00Z');
+  assert.match(text, /^models: claude-opus-5-5 \(listed 09-22, before this window\); claude-opus-5-6 \(not listed anywhere before\)$/m);
+  assert.match(text, / - m1 \[discussion\] x\.com\/AnthropicAI 09-23: "T"/);
 });
 
 test('seededShuffle is deterministic per seed', () => {

@@ -4,7 +4,8 @@
 //
 // `drop` (the text contradicts the headline or is about another event) is ignored for stories
 // the vendor itself confirmed; a dropped Big story is kept with a notice; a dropped Worth card
-// is replaced by the next Worth story. If the call fails, the judge's reason becomes the take.
+// is replaced by the next Worth story. If the call fails, the judge's reason becomes the take,
+// with a notice.
 
 import { CARDS, PROFILE_PATH } from '../config.mjs';
 import { canon } from '../lib/canon.mjs';
@@ -66,7 +67,8 @@ export default {
       const p = select.placements[id];
       const tier = tierOf(id);
       const src = await sourceText(s, s.item_ids.map((x) => itemsById.get(x)), ctx.http, cache);
-      const res = await ctx.llm.call({ stage: 'cards', role: 'bulk', system: promptText('card'), user: cardUser(s, j, profile, src), schema: promptSchema('card'), maxOutputTokens: 4096 });
+      const res = await ctx.llm.call({ stage: 'cards', role: 'bulk', system: promptText('card'), user: cardUser(s, j, profile, src), schema: promptSchema('card'), maxOutputTokens: 4096, expectOutputTokens: 2000 });
+      if (!res.ok) notices.push({ source: 'cards', level: 'warn', code: 'card_failed', text: `Card for "${s.headline}" written from the judge's reason (${res.error})` });
       const vendorConfirmed = s.official.artifacts.some((a) => a.vendor === s.vendor && a.kind !== 'openrouter_new');
       if (res.ok && res.json.drop && !vendorConfirmed) {
         if (tier === 'big') notices.push({ source: 'cards', level: 'warn', code: 'big_card_mismatch', text: `The article for "${s.headline}" didn't match its headline; shown anyway` });

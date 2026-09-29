@@ -75,7 +75,7 @@ test('gate 4: weights released the day after an announcement come back as a subs
   const d2 = day([
     item({ id: 'hf:XiaomiMiMo/MiMo-V3', source: 'hf_orgs', family: 'official', official_kind: 'weights', vendor: 'xiaomi', title: 'XiaomiMiMo/MiMo-V3', url: 'https://huggingface.co/XiaomiMiMo/MiMo-V3', model_ids: ['XiaomiMiMo/MiMo-V3'] }),
     item({ id: 'reddit:abc', source: 'reddit', title: 'MiMo-V3 weights are out', url: 'https://huggingface.co/XiaomiMiMo/MiMo-V3', engagement: { rank: 1 } }),
-  ], { headline: 'Xiaomi releases MiMo-V3 open weights', continues: 's_ann' }); // no key in common: the grouping call links it
+  ], { headline: 'Xiaomi releases MiMo-V3 open weights', models: ['MiMo-V3'], continues: 's_ann' }); // no key in common: the grouping call links it
   const s = assembleStory(d2.g, actx(d2.n, memory, '2026-09-23'));
   assert.deepEqual([s.memory.status, s.memory.how, s.story_id], ['followup_candidate', 'continues', 's_ann']);
   const p = placeStory(s, judge({ release_class: 'major_open_weights', followup_status: 'substantive_update', followup_kind: 'new_artifact', importance: 5 }), []);

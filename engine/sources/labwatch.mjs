@@ -224,11 +224,13 @@ export default {
     const items = [];
     const subfeeds = [];
     const notes = [];
+    const titles = []; // every dated entry up to now, so select can tell when a model was first named (§3.6)
     for (const [n, feed] of ctx.conf.feeds.entries()) {
       const { entries, error } = results[n];
       const sf = { id: feed.id, ok: !error && entries.length > 0, error: error ?? (entries.length ? null : 'empty_parse'), parsed: entries.length, emitted: 0, newest_entry_at: null, maxStalenessDays: feed.maxStalenessDays };
       subfeeds.push(sf);
       if (!entries.length) continue;
+      for (const e of entries) if (e.date && e.title && new Date(e.date) <= ctx.now) titles.push({ text: [e.title, ...e.modelIds].join(' '), at: e.date, feed: feed.id });
       const when = (e) => e.date ?? e.month ?? e.lastmod;
       const dates = entries.map(when).filter(Boolean).sort();
       sf.newest_entry_at = dates.at(-1) ?? null;
@@ -271,6 +273,6 @@ export default {
     }
     const boot = subfeeds.filter((s) => s.bootstrap);
     if (boot.length) notes.push(`bootstrap for ${boot.length} feeds (${boot.reduce((s, f) => s + f.parsed, 0)} entries recorded); only entries dated in the last ${ctx.bootstrapHours} h are emitted`);
-    return { items, parsed: subfeeds.reduce((s, f) => s + f.parsed, 0), newest_entry_at: null, subfeeds, notes };
+    return { items, parsed: subfeeds.reduce((s, f) => s + f.parsed, 0), newest_entry_at: null, subfeeds, notes, titles };
   },
 };

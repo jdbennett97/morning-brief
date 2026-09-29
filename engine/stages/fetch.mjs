@@ -5,7 +5,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BOOTSTRAP_HOURS, REPACK_RE, SOURCE_TIMEOUT_MS, STREAMS, VENDORS } from '../config.mjs';
 import { makeItem } from '../lib/item.mjs';
-import { knownModelIds, openSeen } from '../lib/state.mjs';
+import { knownModels } from '../lib/models.mjs';
+import { openSeen } from '../lib/state.mjs';
 import { isWeekend } from '../lib/time.mjs';
 
 const SOURCES_DIR = fileURLToPath(new URL('../sources/', import.meta.url));
@@ -51,10 +52,14 @@ async function runSource(ctx, name) {
 
   const t0 = Date.now();
   const items = [];
+  let models = null;
+  let titles = [];
   try {
     const adapter = (await import(pathToFileURL(file).href)).default;
     const out = await withTimeout(adapter.fetch(sctx), ctx.sourceTimeoutMs ?? SOURCE_TIMEOUT_MS, `timed out after ${(ctx.sourceTimeoutMs ?? SOURCE_TIMEOUT_MS) / 1000} s`);
-    const { items: raw = [], ...h } = out ?? {};
+    const { items: raw = [], models: m = null, titles: t = [], ...h } = out ?? {};
+    models = m;
+    titles = t;
     Object.assign(health, h, { notes: [...(h.notes ?? [])] });
     for (const it of raw) {
       try {
@@ -79,7 +84,7 @@ async function runSource(ctx, name) {
     fail_streak: health.fail_streak, failing_since: health.failing_since,
     last_count: health.parsed, newest_entry_at: health.newest_entry_at ?? ctx.state.health[name]?.newest_entry_at ?? null,
   };
-  return { items, health, notices };
+  return { items, health, notices, models, titles };
 }
 
 /**
@@ -132,15 +137,21 @@ export default {
   async run(ctx) {
     const names = Object.keys(STREAMS).filter((n) => !ctx.only || ctx.only.includes(n));
     const results = await Promise.all(names.map((n) => runSource(ctx, n)));
+    const items = results.flatMap((r) => r.items);
+    // Saved with the outputs so a resumed run sees the same: model ids for version bumps, and when
+    // each model and lab feed entry first appeared, for stale releases (§3.6).
+    const known = knownModels(ctx.state, results.map((r) => r.models), items, ctx.now);
     return {
       edition: ctx.edition,
       now: ctx.now.toISOString(),
       since: ctx.since.toISOString(),
       replay: ctx.replay,
-      items: results.flatMap((r) => r.items),
+      items,
       health: results.map((r) => r.health),
       notices: results.flatMap((r) => r.notices),
-      known_model_ids: knownModelIds(ctx.state), // for version bumps in select; saved so a resumed run sees the same
+      known_model_ids: Object.keys(known).sort(),
+      known_models: known,
+      lab_titles: results.flatMap((r) => r.titles),
     };
   },
 };

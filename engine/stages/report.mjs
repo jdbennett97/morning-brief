@@ -1,7 +1,8 @@
 // Last stage: the run report, out/runs/<edition>/report.html (docs/DESIGN.md §10 M0c): status,
 // notices, the funnel, the tiers, a below-bar table with I·R and reasons, the release monitor,
-// source health, and per-call LLM tokens and latency. With the LLM stages it also writes
-// edition.json, the digest v2 shape the site and email render from M1 (§6.6).
+// source health, and per-call LLM tokens and latency (every call recorded in the run folder,
+// including earlier --from runs). Once cards are written it also writes edition.json, the
+// digest v2 shape the site and email render from M1 (§6.6).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -42,6 +43,15 @@ function cardHtml(c) {
 <div class="links">${c.links.map((l) => link(l.url, l.label)).join(' · ')}</div></div>`;
 }
 
+/** Every LLM call recorded in the run folder (earlier --from runs too), else this run's log. */
+function llmCalls(ctx) {
+  const dir = ctx.outDir && path.join(ctx.outDir, 'llm');
+  if (!dir || !fs.existsSync(dir)) return ctx.llm?.log ?? [];
+  return fs.readdirSync(dir).filter((f) => /^d+-.*.json$/.test(f)).sort().flatMap((f) => {
+    try { return [{ file: f, ...JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).entry }]; } catch { return []; }
+  });
+}
+
 export function renderReport(ctx, o, status) {
   const f = o.fetch;
   const n = o.normalize;
@@ -51,14 +61,16 @@ export function renderReport(ctx, o, status) {
   H.push(`<p>${f.replay ? 'Replay' : 'Live run'} at ${day(f.now)} UTC · window from ${day(f.since)} UTC · ${f.health.length - failed.length} of ${f.health.length} streams ok · status <b class="st-${status.status}">${status.status}</b></p>`);
   if (o.select) H.push(`<p class="summary">${esc(o.select.summary_line)}</p>${o.select.banner ? `<p class="banner">${esc(o.select.banner)}</p>` : ''}`);
 
-  const notices = [...(f.notices ?? []), ...['extract', 'group', 'judge', 'select', 'cards'].flatMap((k) => o[k]?.notices ?? [])];
+  // A flag is already a status reason; its stage notice would say the same thing twice.
+  const flagged = new Set(status.reasons.map((r) => r.code));
+  const notices = [...(f.notices ?? []), ...['extract', 'group', 'judge', 'select', 'cards'].flatMap((k) => o[k]?.notices ?? [])].filter((x) => !flagged.has(x.code));
   H.push('<h2>Status and notices</h2>', status.reasons.length || notices.length
     ? `<ul>${status.reasons.map((r) => `<li><b>${esc(r.level)}</b>: ${esc(r.text)}</li>`).join('')}${notices.map((x) => `<li>[${esc(x.level)}] ${esc(x.text)}</li>`).join('')}</ul>` : '<p>None.</p>');
 
   const fn = [`${f.items.length} items fetched`];
   if (o.extract) fn.push(`${o.extract.items.length} after AINews extraction (${o.extract.issues.map((i) => `${i.events} events${i.error ? `, failed: ${i.error}` : ''}`).join('; ') || 'no issues'})`);
   fn.push(`${n.stats.items_after_cut} after the paper cut`, `${n.stats.units} units`);
-  if (o.group) fn.push(`${o.group.stats.stories} stories (dropped ${o.group.stats.dropped_not_ai ?? 0} not AI, ${o.group.stats.dropped_promo ?? 0} promo; keep rate ${o.group.stats.keep_rate})`);
+  if (o.group) fn.push(`${o.group.stats.stories} stories (dropped ${o.group.stats.dropped_not_ai ?? 0} not AI, ${o.group.stats.dropped_promo ?? 0} promo; keep rate ${o.group.stats.keep_rate}, the model's own ${o.group.stats.llm_keep_rate ?? '?'})`);
   if (o.assemble) fn.push(`${o.assemble.stats.suppressed_rehash} rehashes suppressed, ${o.assemble.stats.followup_candidates} follow-up candidates`);
   if (o.select) fn.push(`${o.select.counts.judged} judged`, `${o.select.counts.cleared} cleared`, `${o.select.counts.cards} cards + ${o.select.counts.lane} lane, ${o.select.counts.overflow} overflow`);
   H.push('<h2>Funnel</h2>', `<p>${fn.map(esc).join(' → ')}</p>`);
@@ -67,11 +79,16 @@ export function renderReport(ctx, o, status) {
     const stories = new Map(o.assemble.stories.map((s) => [s.story_id, s]));
     const judged = o.judge.judged;
     const cards = o.cards?.cards ?? [];
+    const row = (id) => { const s = stories.get(id); const p = o.select.placements[id]; const j = judged[id]; return [link(s.primary.url, s.headline), p.I != null ? `I${p.I}·R${p.R}` : '', esc(p.below_reason ?? p.placement), esc(s.evidence.band), esc(j ? `${j.event_type} · ${j.release_class} · ${j.source_quality}${j.judged_by === 'bulk' ? ' · backup' : ''}` : ''), esc(j?.importance_reason ?? ''), esc((p.rules ?? []).join(', '))]; };
     for (const t of ['big', 'worth', 'lane']) {
-      const cs = cards.filter((c) => c.tier === t);
-      H.push(`<h2>${TIER_TITLES[t]} (${cs.length})</h2>`, cs.map(cardHtml).join('') || '<p>None.</p>');
+      if (o.cards) {
+        const cs = cards.filter((c) => c.tier === t);
+        H.push(`<h2>${TIER_TITLES[t]} (${cs.length})</h2>`, cs.map(cardHtml).join('') || '<p>None.</p>');
+      } else { // the cards stage didn't run (--until select): what select picked, as headlines
+        const picked = o.select.tiers[t] ?? [];
+        H.push(`<h2>${TIER_TITLES[t]} (${picked.length}, no cards written)</h2>`, picked.length ? table(['Story', 'I·R', 'Placement', 'Band', 'Labels', 'Reason', 'Rules'], picked.map(row)) : '<p>None.</p>');
+      }
     }
-    const row = (id) => { const s = stories.get(id); const p = o.select.placements[id]; const j = judged[id]; return [link(s.primary.url, s.headline), p.I != null ? `I${p.I}·R${p.R}` : '', esc(p.below_reason ?? p.placement), esc(s.evidence.band), esc(j ? `${j.event_type} · ${j.release_class} · ${j.source_quality}` : ''), esc(j?.importance_reason ?? ''), esc((p.rules ?? []).join(', '))]; };
     if (o.select.tiers.unranked?.length) H.push('<h2>Confirmed releases (unranked)</h2>', table(['Story', 'I·R', 'Placement', 'Band', 'Labels', 'Reason', 'Rules'], o.select.tiers.unranked.map(row)));
     H.push(`<h2>Overflow (${o.select.tiers.overflow.length})</h2>`, table(['Story', 'I·R', 'Placement', 'Band', 'Labels', 'Reason', 'Rules'], o.select.tiers.overflow.map(row)));
     const below = Object.entries(o.select.placements).filter(([, p]) => !['big', 'worth', 'lane', 'overflow', 'unranked'].includes(p.placement) || p.below_reason)
@@ -80,7 +97,13 @@ export function renderReport(ctx, o, status) {
     if (o.assemble.suppressed.length) H.push(`<h2>Suppressed rehashes (${o.assemble.suppressed.length})</h2>`, table(['Story', 'Matches', 'How'], o.assemble.suppressed.map((s) => [esc(s.headline), esc(s.matched), esc(s.how)])));
     H.push('<h2>Release monitor</h2>', o.select.release_monitor.length ? table(['Vendor', 'Story', 'Refs', 'Placement', 'Version bump'], o.select.release_monitor.map((r) => [esc(r.vendor), esc(r.headline), esc(r.refs.join(', ')), esc(r.placement), r.version_bump ? 'yes' : ''])) : '<p>No top-lab release artifacts today.</p>');
     const rules = o.select.rules;
-    H.push('<h2>Rules fired</h2>', `<p>guard: ${rules.guard_fired.length} · release floors: ${rules.floors.length} · popularity bumps: ${rules.bumps.length}${o.judge.backup_used ? ' · backup judge used' : ''} · judge ${esc(o.judge.judge_version)}</p>`);
+    const sanity = o.select.sanity;
+    H.push('<h2>Rules fired</h2>', `<p>guard: ${rules.guard_fired.length} · release floors: ${rules.floors.length} · popularity bumps: ${rules.bumps.length} · stale releases: ${rules.stale?.length ?? 0}${o.judge.backup_used ? ` · backup judge used (${o.judge.judged_by_backup ?? '?'} stories)` : ''} · judge ${esc(o.judge.judge_version)}</p>`,
+      sanity ? `<p>Sanity: ${sanity.i3plus_share != null ? Math.round(sanity.i3plus_share * 100) : '?'}% of AI stories rated 3+ · ${sanity.big_count} Big · ${sanity.cleared} cleared${o.judge.checks ? ` · judge answers dropped ${o.judge.checks.bad}, interests coerced ${o.judge.checks.coerced}` : ''}</p>` : '');
+    if (o.group?.suspects?.length) {
+      const gs = new Map(o.assemble.stories.map((s) => [s.gid, s]));
+      H.push(`<h2>Grouping merges to check (${o.group.suspects.length})</h2>`, table(['Story', 'Units', 'Why', 'Unit title'], o.group.suspects.map((x) => [esc(gs.get(x.gid)?.headline ?? x.gid), esc(x.uid), esc(x.why), esc(x.title)])));
+    }
   } else if (n) { // --no-llm: the exact-key units
     const multi = n.units.filter((u) => u.size > 1);
     H.push(`<h2>Merged units (${multi.length})</h2>`, table(['Unit', 'Families', 'Sources', 'Items', 'Title'], multi.slice(0, 60).map((u) => [esc(u.uid), esc(u.families.join('+')), esc(u.sources.join(', ')), String(u.size), esc(u.title)])));
@@ -93,11 +116,12 @@ export function renderReport(ctx, o, status) {
   for (const h of f.health.filter((x) => x.subfeeds?.length)) {
     H.push(`<h3>${esc(h.source)} feeds</h3>`, table(['Feed', 'OK', 'Parsed', 'Emitted', 'Newest', 'Error'], h.subfeeds.map((s) => [esc(s.id), s.ok ? `ok${s.stale ? ' (stale)' : ''}` : '<b>NO</b>', String(s.parsed), String(s.emitted), day(s.newest_entry_at), esc(s.error)])));
   }
-  const calls = ctx.llm?.log ?? [];
+  const calls = llmCalls(ctx);
   if (calls.length) {
     const sum = (k) => calls.reduce((s, c) => s + (c[k] ?? 0), 0);
-    H.push(`<h2>LLM calls (${calls.length})</h2>`, table(['Stage', 'Model', 's', 'In', 'Out', 'Thinking', 'Attempts', 'Finish', 'Paid-tier $', 'Error'],
-      calls.map((c) => [esc(c.stage), esc(c.model), (c.ms / 1000).toFixed(1), String(c.input_tokens), String(c.output_tokens), String(c.thinking_tokens), String(c.attempts), esc(c.finish), c.paid_cost_usd != null ? c.paid_cost_usd.toFixed(4) : '', esc(c.error)])),
+    const tries = (c) => (c.tries ?? []).filter((t) => t.error).map((t) => `${t.status ?? 'net'} ${t.error}`.slice(0, 60)).join('; ');
+    H.push(`<h2>LLM calls (${calls.length})</h2>`, table(['Record', 'Stage', 'Model', 's', 'In', 'Out', 'Thinking', 'Attempts', 'Finish', 'Paid-tier $', 'Error', 'Failed attempts'],
+      calls.map((c) => [esc(c.file ?? ''), esc(c.stage), esc(c.model), (c.ms / 1000).toFixed(1), String(c.input_tokens), String(c.output_tokens), String(c.thinking_tokens), String(c.attempts), esc(c.finish), c.paid_cost_usd != null ? c.paid_cost_usd.toFixed(4) : '', esc(c.error), esc(tries(c))])),
     `<p>Total: ${sum('input_tokens')} in, ${sum('output_tokens')} out, ${sum('thinking_tokens')} thinking tokens; ${(sum('ms') / 1000).toFixed(0)} s of calls; $0 on the free tier.</p>`);
   }
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Run report ${esc(f.edition)}</title>
@@ -116,7 +140,7 @@ export default {
     const status = ctx.status ?? { status: 'ok', reasons: [] };
     const file = path.join(ctx.outDir, 'report.html');
     fs.writeFileSync(file, renderReport(ctx, outputs, status));
-    const edition = outputs.select ? buildEdition(ctx, outputs, status) : null;
+    const edition = outputs.select && outputs.cards ? buildEdition(ctx, outputs, status) : null; // no edition without cards
     if (edition) fs.writeFileSync(path.join(ctx.outDir, 'edition.json'), JSON.stringify(edition, null, 1));
     const { fetch, normalize } = outputs;
     const failed = fetch.health.filter((h) => !h.ok);

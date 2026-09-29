@@ -1,28 +1,40 @@
 // Stage 5 (code): turn grouped units into Story objects (docs/DESIGN.md §6.2): members, the
-// primary link, up to 4 labeled links, popularity evidence, official artifacts, and the memory
-// match. Rehashes of stories already shown are suppressed here and never reach the judge.
+// primary link, up to 4 labeled links, popularity evidence, official artifacts, the models the
+// story names with when each first appeared, and the memory match. Rehashes of stories already
+// shown are suppressed here and never reach the judge.
 
 import { VENDORS } from '../config.mjs';
 import { canon, normModel } from '../lib/canon.mjs';
 import { matchMemory, memoryIndex } from '../lib/memory.mjs';
+import { firstSeen, modelsNamed, titleIndex } from '../lib/models.mjs';
 import { evidence } from '../lib/popularity.mjs';
 import { shortHash } from '../lib/prompts.mjs';
 
 const MODEL_BEARING = new Set(['openrouter_new', 'changelog', 'hf_org_new']);
-const OFFICIAL_DOMAINS = Object.entries(VENDORS).flatMap(([vendor, v]) => v.domains.map((d) => [d, vendor]));
+const HOSTING = new Set(['huggingface.co', 'github.com']); // anyone's repo lives here: not a vendor's own site
+const OFFICIAL_DOMAINS = Object.entries(VENDORS).flatMap(([vendor, v]) => v.domains.filter((d) => !HOSTING.has(d)).map((d) => [d, vendor]));
 const vendorOfDomain = (domain) => OFFICIAL_DOMAINS.find(([d]) => domain === d || domain?.endsWith(`.${d}`))?.[1] ?? null;
 const PAPER = /(^|\.)arxiv\.org$|^huggingface\.co$|(^|\.)alphaxiv\.org$/;
 const DISCUSSION = /(^|\.)(news\.ycombinator\.com|reddit\.com|x\.com|twitter\.com|bsky\.app|threads\.(net|com))$/;
+const X_STATUS = /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/([^/?#]+)\/status(?:es)?\/(\d{15,20})/;
 
 /** An item's member kind: primary | paper | discussion | news. */
 export function kindOf(item) {
-  if (item.family === 'official' || vendorOfDomain(item.domain)) return 'primary';
+  if (item.family === 'official') return 'primary';
   if (item.family === 'research' || (PAPER.test(item.domain ?? '') && /\/(abs|pdf|papers)\//.test(item.url))) return 'paper';
+  if (vendorOfDomain(item.domain)) return 'primary';
   if (DISCUSSION.test(item.domain ?? '')) return 'discussion';
   return 'news';
 }
 
-/** The official artifact an item is, if any: { kind, vendor, ref, domain }. */
+/** When an item was posted: an X post's time from its status id, else the source's own date. */
+export function itemDate(item) {
+  const m = X_STATUS.exec(item.url ?? '');
+  if (m) return new Date(Number((BigInt(m[2]) >> 22n) + 1288834974657n)).toISOString();
+  return item.published_at ?? null;
+}
+
+/** The official artifact an item is, if any: { kind, vendor, ref, domain, title, date, weights?, derived_from? }. */
 export function artifactOf(item) {
   if (item.family !== 'official') return null;
   const kind = item.source === 'openrouter' ? 'openrouter_new'
@@ -30,12 +42,15 @@ export function artifactOf(item) {
       : item.official_kind === 'changelog' ? 'changelog'
         : item.extra?.feed === 'anthropic_sitemap' ? 'sitemap_new' : 'lab_post';
   const ref = kind === 'openrouter_new' || kind === 'hf_org_new' ? item.model_ids[0] ?? item.id : item.id;
-  return { kind, vendor: item.vendor, ref, domain: item.domain, title: item.title };
+  const date = item.extra?.listed_at ?? item.published_at ?? item.first_seen_at ?? null;
+  const art = { kind, vendor: item.vendor, ref, domain: item.domain, title: item.title, date };
+  if (kind === 'hf_org_new') Object.assign(art, { weights: Boolean(item.extra?.has_weights), derived_from: item.extra?.derived_from ?? null });
+  return art;
 }
 
 // Primary link order (§6.2): lab post or changelog, then paper, then model card or repo; a URL
-// on the vendor's own domain; the Techmeme headline link; the most-engaged reporting URL; a
-// discussion link; the OpenRouter page only if nothing else exists.
+// on the vendor's own domain; the Techmeme headline link (homepage before River-only); the
+// most-engaged reporting URL; a discussion link; the OpenRouter page only if nothing else exists.
 function primaryRank(item) {
   if (item.family === 'official') {
     if (item.official_kind === 'lab_post') return 0;
@@ -45,7 +60,7 @@ function primaryRank(item) {
   }
   if (item.family === 'research') return 2;
   if (vendorOfDomain(item.domain)) return 4;
-  if (item.source === 'techmeme') return 5;
+  if (item.source === 'techmeme') return item.extra?.section === 'River' ? 5.5 : 5;
   return kindOf(item) === 'discussion' ? 7 : 6;
 }
 const PRIMARY_CLASS = ['lab', 'changelog', 'paper', 'repo', 'official_site', 'reporting', 'reporting', 'discussion', null, 'catalog'];
@@ -68,9 +83,9 @@ function also(members, primaryUrl) {
   return links.slice(0, 4);
 }
 
-/** Up to `max` members, primary first, then one per source, then the rest by family. */
-export function pickMembers(items, max) {
-  const sorted = [...items].sort((a, b) => primaryRank(a) - primaryRank(b) || (b.engagement.points ?? 0) - (a.engagement.points ?? 0));
+/** Up to `max` members, primary first, then one per source, then the rest by family. `rank` orders them (§6.2 by default). */
+export function pickMembers(items, max, rank = primaryRank) {
+  const sorted = [...items].sort((a, b) => rank(a) - rank(b) || (b.engagement.points ?? 0) - (a.engagement.points ?? 0));
   const out = [];
   const sources = new Set();
   for (const it of sorted) if (out.length < max && !sources.has(it.source)) { out.push(it); sources.add(it.source); }
@@ -78,45 +93,68 @@ export function pickMembers(items, max) {
   return out;
 }
 
-/** One grouped story -> Story. `ctx`: { edition, memory, idx, itemsById, unitsById }. */
+/**
+ * The models a story names (grouping's `models`, official model ids, known ids in the headline),
+ * each with when it first appeared: [{ id, at, known }] (see lib/models.mjs firstSeen).
+ */
+function namedModels(g, officialModelIds, { known = {}, knownIds = [], titles = [] }) {
+  const ids = new Set([...officialModelIds, ...(g.models ?? []).map(normModel).filter((m) => /\d/.test(m)), ...modelsNamed(g.headline, knownIds)]);
+  return [...ids].sort().map((id) => ({ id, ...firstSeen(id, known, titles) }));
+}
+
+/** One grouped story -> Story. `ctx`: { edition, memory, idx, itemsById, unitsById, known, knownIds, titles }. */
 export function assembleStory(g, ctx) {
   const units = g.unit_ids.map((uid) => ctx.unitsById.get(uid));
   const items = units.flatMap((u) => u.item_ids.map((id) => ctx.itemsById.get(id)));
   const keys = [...new Set(units.flatMap((u) => u.keys))].sort();
-  const memberUrls = [...new Set(items.flatMap((i) => [i.url, i.discussion_url]).filter(Boolean).map(canon).filter(Boolean))].sort();
-  const primaryItem = [...items].sort((a, b) => primaryRank(a) - primaryRank(b) || (b.engagement.points ?? 0) - (a.engagement.points ?? 0))[0];
+  // A changelog page all its entries share is not a member URL, or every entry would look like a rehash of the others.
+  const memberUrls = [...new Set(items.flatMap((i) => [i.extra?.shared_page ? null : i.url, i.discussion_url]).filter(Boolean).map(canon).filter(Boolean))].sort();
+  // A community post the grouping call merged in (no shared key) can't become the story's link: if
+  // the merge is wrong (9/25: "Opus 5.5 is good at explainer videos" in the launch), the card still
+  // points at the launch.
+  const communityOnly = new Set(units.length > 1 ? units.filter((u) => u.families.every((f) => f === 'community')).flatMap((u) => u.item_ids) : []);
+  const rank = (it) => primaryRank(it) + (communityOnly.has(it.id) && primaryRank(it) >= 6 ? 2 : 0);
+  const primaryItem = [...items].sort((a, b) => rank(a) - rank(b) || (b.engagement.points ?? 0) - (a.engagement.points ?? 0))[0];
   const artifacts = items.map(artifactOf).filter(Boolean);
   const vendors = [...new Set(artifacts.map((a) => a.vendor).filter(Boolean))];
   const vendor = vendors.sort((a, b) => artifacts.filter((x) => x.vendor === b).length - artifacts.filter((x) => x.vendor === a).length)[0] ?? null;
   const officialModelIds = keys.filter((k) => k.startsWith('model:')).map((k) => k.slice(6)); // model: keys come only from official items
   const modelIds = [...new Set([...officialModelIds, ...(g.models ?? []).map(normModel).filter((m) => /\d/.test(m))])].sort();
+  const modelDates = namedModels(g, officialModelIds, ctx);
   const memory = matchMemory({ keys, member_urls: memberUrls, continues: g.continues }, ctx.memory, ctx.edition, ctx.idx);
   const fresh = new Set(memory.new_since_shown);
   memory.new_items = items.filter((i) => fresh.has(canon(i.url)) || (i.discussion_url && fresh.has(canon(i.discussion_url))))
     .slice(0, 5).map((i) => ({ domain: i.domain, title: i.title, url: i.url }));
+  memory.model_keys = memory.matched_story_id ? (ctx.memory[memory.matched_story_id]?.keys ?? []).filter((k) => k.startsWith('model:')).map((k) => k.slice(6)) : [];
+  // Stories with no identity keys (a changelog entry on a shared page) hash their item ids instead.
+  const hashOf = keys.length ? keys : items.map((i) => i.id).sort();
   return {
-    story_id: memory.matched_story_id ?? `s_${ctx.edition.replace(/-/g, '')}_${shortHash(...keys).slice(0, 6)}`,
+    story_id: memory.matched_story_id ?? `s_${ctx.edition.replace(/-/g, '')}_${shortHash(...hashOf).slice(0, 6)}`,
     gid: g.gid,
     headline: g.headline,
     orgs: g.orgs ?? [],
     models: g.models ?? [],
     model_ids: modelIds,
     official_model_ids: officialModelIds,
+    model_dates: modelDates,
     vendor,
+    // Without an artifact, the vendor a named model is listed under (for the post-select release merge).
+    model_vendor: vendor ?? modelDates.map((m) => ctx.known?.[m.id]?.vendor).find((v) => v && VENDORS[v]) ?? null,
     unit_ids: g.unit_ids,
     item_ids: items.map((i) => i.id),
     keys,
     member_urls: memberUrls,
-    members: pickMembers(items, 8).map((m) => ({ id: m.id, source: m.source, family: m.family, kind: kindOf(m), domain: m.domain, title: m.title, url: m.url, snippet: m.snippet })),
-    primary: { url: primaryItem.url, class: PRIMARY_CLASS[primaryRank(primaryItem)], title: primaryItem.title, domain: primaryItem.domain },
+    members: pickMembers(items, 8, rank).map((m) => ({ id: m.id, source: m.source, family: m.family, kind: kindOf(m), domain: m.domain, title: m.title, url: m.url, snippet: m.snippet, date: itemDate(m) })),
+    primary: { url: primaryItem.url, class: primaryRank(primaryItem) === 5.5 ? 'reporting' : PRIMARY_CLASS[primaryRank(primaryItem)], title: primaryItem.title, domain: primaryItem.domain },
     also: also(items, primaryItem.url),
     evidence: evidence(items),
     official: {
       artifacts,
-      independent_confirmations: new Set(artifacts.filter((a) => MODEL_BEARING.has(a.kind)).map((a) => a.kind)).size,
-      tier1_vendor: vendors.some((v) => VENDORS[v]?.tier1),
+      // Distinct model-bearing kinds from the story's own vendor; another vendor's listing isn't its confirmation.
+      independent_confirmations: new Set(artifacts.filter((a) => a.vendor === vendor && MODEL_BEARING.has(a.kind)).map((a) => a.kind)).size,
+      tier1_vendor: Boolean(vendor && VENDORS[vendor]?.tier1),
     },
-    lab_watch: artifacts.map((a) => `${a.kind} ${a.vendor ?? ''} ${a.kind === 'openrouter_new' || a.kind === 'hf_org_new' ? a.ref : `"${a.title}"`}`.replace(/\s+/g, ' ')),
+    lab_watch: artifacts.map((a) => `${a.kind} ${a.vendor ?? ''} ${a.kind === 'openrouter_new' || a.kind === 'hf_org_new' ? a.ref : `"${a.title}"`}${a.date ? ` (${a.date.slice(5, 10)})` : ''}`.replace(/\s+/g, ' ')),
     earliest_published_at: units.map((u) => u.earliest_published_at).filter(Boolean).sort()[0] ?? null,
     memory,
   };
@@ -124,13 +162,17 @@ export function assembleStory(g, ctx) {
 
 export default {
   name: 'assemble',
-  async run(ctx, { normalize, group }) {
+  async run(ctx, { fetch, normalize, group }) {
+    const known = fetch?.known_models ?? {}; // older saved runs have no dates: no model counts as stale
     const actx = {
       edition: ctx.edition,
       memory: ctx.state.stories ?? {},
       idx: memoryIndex(ctx.state.stories, ctx.edition),
       itemsById: new Map(normalize.items.map((i) => [i.id, i])),
       unitsById: new Map(normalize.units.map((u) => [u.uid, u])),
+      known,
+      knownIds: Object.keys(known),
+      titles: titleIndex(fetch?.lab_titles),
     };
     const all = group.stories.map((g) => assembleStory(g, actx));
     // Two stories can map to the same id (the same memory record, or a hash collision): suffix the later ones.

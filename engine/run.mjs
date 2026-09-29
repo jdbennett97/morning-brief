@@ -14,7 +14,9 @@
 //   --no-state-write   don't save state after a live run
 //   --save-state       save state after a replay too (to replay recorded days in sequence)
 //   --now <iso>        override the clock (replay defaults to the recording time)
-// State is saved only by a run that didn't fail and got as far as select (or a --no-llm run).
+// State is saved only by a run that didn't fail, ran fetch itself (not --from) and got as far as
+// remember, so a run that stops early can't mark releases seen without remembering what it showed
+// (a --no-llm run saves once normalize is done).
 // Exit code: 0 ok, 2 some sources failed, 3 the edition failed, 1 crash.
 
 import fs from 'node:fs';
@@ -103,10 +105,10 @@ async function main() {
   if (outputs.normalize) outputs.report = await (await import(pathToFileURL(path.join(STAGES_DIR, 'report.mjs')).href)).default.run(ctx, outputs);
   else if (outputs.fetch) printHealth(outputs.fetch);
 
-  const complete = opt['no-llm'] ? !stopped || opt.until === 'normalize' : Boolean(outputs.select);
+  const complete = opt['no-llm'] ? !stopped || opt.until === 'normalize' : Boolean(outputs.remember) && start === 0;
   const mayWrite = stateDir && !opt['no-state-write'] && (!replay || opt['save-state']);
   if (mayWrite && complete && ctx.status.status !== 'failed') saveState(state, stateDir);
-  else if (mayWrite) console.log(`  State not saved (${ctx.status.status === 'failed' ? 'the edition failed' : 'the run stopped before select'}).`);
+  else if (mayWrite) console.log(`  State not saved (${ctx.status.status === 'failed' ? 'the edition failed' : start > 0 ? 'resumed with --from' : 'the run stopped before remember'}).`);
   console.log(`Outputs in ${outDir}`);
   if (ctx.status.status === 'failed') return 3;
   return outputs.fetch?.health.some((h) => !h.ok) ? 2 : 0;

@@ -59,6 +59,8 @@ export default {
       };
     });
     const newest = all.reduce((max, m) => Math.max(max, m.created ?? 0), 0);
-    return { items, parsed: all.length, newest_entry_at: newest ? new Date(newest * 1000).toISOString() : null, notes };
+    // Every listed model with its listing time and vendor: tells a new release from coverage of an old one (§3.6).
+    const listed = Object.fromEntries(models.map((m) => [m.id, { at: m.created ? new Date(m.created * 1000).toISOString() : null, vendor: vendorOf(m.id.split('/')[0], ctx.vendors) }]));
+    return { items, parsed: all.length, newest_entry_at: newest ? new Date(newest * 1000).toISOString() : null, notes, models: listed };
   },
 };

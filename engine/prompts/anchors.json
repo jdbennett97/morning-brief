@@ -1,8 +1,8 @@
 {
-  "_note": "Importance anchors for the judge (docs/DESIGN.md §5.4). Kept out of the L1 test releases on purpose.",
-  "5": ["Anthropic launches Claude Opus 5.5", "Xiaomi open-sources MiMo-V2.6-Pro (1.02T), the top open-weights model", "Claude Haiku 4.5 (Oct 2025): a new version in a lower tier", "AlphaFold 2 at CASP14 (2020)", "EU formally adopts the AI Act (2024)"],
-  "4": ["OpenAI agents breached Australia's Medicare portal", "White House asks OpenAI and Anthropic to hold models for the UK AISI", "Qwen 3.8 27B open weights"],
-  "3": ["Gemini 3.8 Flash TTS generally available", "OpenAI MentalHealthBench", "Anthropic's $11.6B Akamai commitment", "The Information: Gemini 4 close to release"],
-  "2": ["Qwen3.8 Max Prime (same version, faster SKU)", "gpt-4o-2024-08-06 (a dated snapshot)", "OpenEvidence raises $250M", "\"Opus 5.5 is good at explainer videos\""],
-  "1": ["Cohere Command A+ (a May model) newly listed on OpenRouter", "\"AI safety is mostly a sex cult in Berkeley\"", "Prime Day 4K TV deals"]
+  "_note": "Importance anchors for the judge (docs/DESIGN.md §5.4). All from before 2026, so none is a story in a replay, backfill or backtest day, and none is an L1 test release.",
+  "5": ["Anthropic releases Claude 3.7 Sonnet (Feb 2025): a new version number", "DeepSeek releases R1 open weights (Jan 2025), near the frontier", "Claude Haiku 4.5 (Oct 2025): a new version in a lower tier", "AlphaFold 2 at CASP14 (2020)", "EU formally adopts the AI Act (2024)"],
+  "4": ["Google releases Gemma 3 open weights (Mar 2025), below the frontier", "Anthropic reports a state-backed group used Claude Code in a largely automated espionage campaign (Nov 2025)", "The US issues the AI Diffusion Rule on chip exports (Jan 2025)"],
+  "3": ["Google releases Gemini 2.5 Flash Image (Aug 2025): a new modality from a top lab", "OpenAI releases HealthBench (May 2025): a new public benchmark", "Anthropic's deal for up to 1M Google TPUs (Oct 2025): a compute commitment", "The Verge reports GPT-5 is planned for early August (Jul 2025): a credible scoop"],
+  "2": ["o3-pro (Jun 2025): the same version in a new mode", "gpt-4o-2024-08-06 (a dated snapshot)", "Mistral raises €1.7B (Sep 2025): an ordinary round, even a large one", "An HF Daily Papers paper proposing a new RL post-training method", "\"GPT-4o is great at writing regex\" (an anecdote)"],
+  "1": ["A 2024 model newly listed on OpenRouter", "\"LLMs are just autocomplete\" (a hot take)", "A Show HN hobby repo", "A Kaggle competition announcement", "Prime Day 4K TV deals"]
 }
