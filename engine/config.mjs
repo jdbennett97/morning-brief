@@ -149,5 +149,20 @@ export const SELECT = { cardBudget: 8, laneMax: 2, bigNoticeOver: 4, staleModelH
 // Cards (§3.7): article text read per card, and how many other member URLs to try.
 export const CARDS = { articleChars: 6000, fallbackUrls: 2 };
 
+// Outlets for a news story's link (lib/outlets.mjs). Of the outlets that covered a story, it links
+// to one you can read: `yours` (subscriptions),
+// then `known` established outlets, then any other site, and `paywall` sites last (hard paywalls,
+// and sites your "Couldn't open" labels flagged). A subdomain counts as its parent. Edit freely.
+export const OUTLETS = {
+  yours: [],
+  paywall: ['theinformation.com', 'wsj.com', 'bloomberg.com', 'bloomberglaw.com', 'barrons.com', 'economist.com', 'businessinsider.com', 'reuters.com', 'newyorker.com'],
+  known: [
+    'apnews.com', 'npr.org', 'bbc.com', 'bbc.co.uk', 'theguardian.com', 'latimes.com', 'cnn.com', 'nbcnews.com', 'cbsnews.com', 'cnbc.com', 'axios.com', 'politico.com', 'semafor.com', 'thehill.com',
+    'theatlantic.com', 'time.com', 'fortune.com', 'fastcompany.com', 'vox.com',
+    'theverge.com', 'arstechnica.com', 'wired.com', 'technologyreview.com', 'techcrunch.com', 'engadget.com', 'theregister.com', 'zdnet.com', 'venturebeat.com', 'geekwire.com',
+    '404media.co', 'platformer.news', 'therecord.media', 'spectrum.ieee.org', 'quantamagazine.org', 'nature.com', 'science.org',
+  ],
+};
+
 // Story memory (§3.9).
 export const MEMORY = { keepDays: 60, listedDays: 3 };

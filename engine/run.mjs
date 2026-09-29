@@ -14,6 +14,7 @@
 //   --no-state-write   don't save state after a live run
 //   --save-state       save state after a replay too (to replay recorded days in sequence)
 //   --now <iso>        override the clock (replay defaults to the recording time)
+//   --backup-judge     rank with the backup model only, sparing the judge model's daily quota (label batches)
 // State is saved only by a run that didn't fail, ran fetch itself (not --from) and got as far as
 // remember, so a run that stops early can't mark releases seen without remembering what it showed
 // (a --no-llm run saves once normalize is done).
@@ -48,6 +49,7 @@ const { values: opt } = parseArgs({
     'save-state': { type: 'boolean', default: false },
     'no-llm': { type: 'boolean', default: false },
     now: { type: 'string' },
+    'backup-judge': { type: 'boolean', default: false },
   },
 });
 
@@ -84,6 +86,7 @@ async function main() {
     edition, now, since: windowStart(now, null), replay, outDir, http, llm, state,
     profile: opt['no-llm'] ? null : loadProfile(PROFILE_PATH),
     only: opt.only ? opt.only.split(',').map((s) => s.trim()) : null,
+    backupJudge: opt['backup-judge'],
   };
   console.log(`Edition ${edition} · ${replay ? `replay of ${opt.replay}` : 'live'} · window from ${ctx.since.toISOString()}${opt.from ? ` · from ${opt.from}` : ''}`);
 

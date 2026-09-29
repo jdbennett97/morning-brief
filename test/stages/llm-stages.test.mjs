@@ -189,6 +189,15 @@ test('judge: when the judge model fails the backup judges (degraded); when both 
   assert.match(dead.error, /API key not valid/);
 });
 
+test('judge: --backup-judge ranks with the backup model only, never calling the judge model', async () => {
+  const llm = fakeLlm((req) => answer(sidsIn(req.user)));
+  const out = await judgeStage.run({ ...jctx(llm), backupJudge: true }, { assemble: { stories: ['a', 'b', 'c'].map(story) } });
+  assert.deepEqual([...new Set(llm.requests.map((r) => r.role))], ['bulk']);
+  assert.equal(Object.keys(out.judged).length, 3);
+  assert.deepEqual(out.flags.map((f) => f.text), ['Ranked by the backup model today']);
+  assert.equal(out.error, null);
+});
+
 test('checkJudged rejects unknown ids, duplicates and invalid scores; unknown interests become none', () => {
   const blocks = new Map([['S01', { members: [{ id: 'x' }] }], ['S02', { members: [{ id: 'y' }] }]]);
   const a = answer(['S01', 'S01', 'S09']);

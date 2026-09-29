@@ -141,10 +141,11 @@ export default {
     const chunksOf = (list) => { const out = []; for (let i = 0; i < list.length; i += chunkSize) out.push(list.slice(i, i + chunkSize)); return out; };
     const pending = () => [...sids.keys()].filter((sid) => !results.has(sid));
 
-    const errors = await Promise.all(chunksOf([...sids.keys()]).map((c) => judgeIds(c, 'judge')));
+    // --backup-judge (label batches) skips the judge model, so its daily quota stays untouched.
+    const errors = ctx.backupJudge ? [] : await Promise.all(chunksOf([...sids.keys()]).map((c) => judgeIds(c, 'judge')));
     let error = errors.find(Boolean) ?? null;
     let missing = pending();
-    if (missing.length && !error) { // ids the judge left out: retried once
+    if (missing.length && !error && !ctx.backupJudge) { // ids the judge left out: retried once
       error = await judgeIds(missing, 'judge');
       missing = pending();
       if (missing.length) error ??= `the judge left out ${missing.length} ${missing.length === 1 ? 'story' : 'stories'} twice`;
@@ -155,7 +156,7 @@ export default {
       const backupErrors = await Promise.all(chunksOf(missing).map((c) => judgeIds(c, 'bulk')));
       missing = pending();
       const backupError = backupErrors.find(Boolean);
-      if (backupError) error = `${error}; backup: ${backupError}`;
+      if (backupError) error = error ? `${error}; backup: ${backupError}` : `backup: ${backupError}`;
     }
 
     const flags = [];

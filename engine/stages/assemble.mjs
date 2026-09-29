@@ -5,8 +5,10 @@
 
 import { VENDORS } from '../config.mjs';
 import { canon, normModel } from '../lib/canon.mjs';
+import { hostOf } from '../lib/item.mjs';
 import { matchMemory, memoryIndex } from '../lib/memory.mjs';
 import { firstSeen, modelsNamed, titleIndex } from '../lib/models.mjs';
+import { outletTier, TIER_RANK } from '../lib/outlets.mjs';
 import { evidence } from '../lib/popularity.mjs';
 import { shortHash } from '../lib/prompts.mjs';
 
@@ -49,25 +51,47 @@ export function artifactOf(item) {
 }
 
 // Primary link order (§6.2): lab post or changelog, then paper, then model card or repo; a URL
-// on the vendor's own domain; the Techmeme headline link (homepage before River-only); the
-// most-engaged reporting URL; a discussion link; the OpenRouter page only if nothing else exists.
+// on the vendor's own domain; reporting, by the outlet you can read best (config OUTLETS), then
+// the Techmeme headline link (homepage before River-only), then the most-engaged; a discussion
+// link; the OpenRouter page only if nothing else exists.
 function primaryRank(item) {
   if (item.family === 'official') {
     if (item.official_kind === 'lab_post') return 0;
     if (item.official_kind === 'changelog') return 1;
     if (item.official_kind === 'weights' || item.official_kind === 'code') return 3;
-    return 9; // model_catalog (OpenRouter)
+    return 20; // model_catalog (OpenRouter): always last
   }
   if (item.family === 'research') return 2;
   if (vendorOfDomain(item.domain)) return 4;
-  if (item.source === 'techmeme') return item.extra?.section === 'River' ? 5.5 : 5;
-  return kindOf(item) === 'discussion' ? 7 : 6;
+  if (kindOf(item) === 'discussion') return 9;
+  return 5 + TIER_RANK[outletTier(item.domain)] + (item.source !== 'techmeme' ? 0.2 : item.extra?.section === 'River' ? 0.1 : 0);
 }
-const PRIMARY_CLASS = ['lab', 'changelog', 'paper', 'repo', 'official_site', 'reporting', 'reporting', 'discussion', null, 'catalog'];
+const classOf = (rank) => (rank < 5 ? ['lab', 'changelog', 'paper', 'repo', 'official_site'][rank] : rank < 9 ? 'reporting' : rank < 20 ? 'discussion' : 'catalog');
 
-function also(members, primaryUrl) {
+/**
+ * Techmeme lists other outlets' versions of the same story ("More:"). When the primary link is
+ * reporting and one of those is your subscription or an established outlet, and better than the
+ * current one (your subscription over a small site, either over a paywall), the story links
+ * there: { url, domain } or null. An unknown site never replaces anything.
+ */
+function betterOutlet(primaryItem, items) {
+  const rank = primaryRank(primaryItem);
+  if (rank < 5 || rank >= 9) return null;
+  let best = null;
+  let bestTier = TIER_RANK[outletTier(primaryItem.domain)];
+  for (const url of items.filter((i) => i.source === 'techmeme').flatMap((i) => i.aliases ?? [])) {
+    const domain = hostOf(url);
+    if (!domain || DISCUSSION.test(domain)) continue;
+    const tier = TIER_RANK[outletTier(domain)];
+    if (tier <= TIER_RANK.known && tier < bestTier) { best = { url, domain }; bestTier = tier; }
+  }
+  return best;
+}
+
+function also(members, primaryUrl, firstReported = null) {
   const links = [];
   const add = (label, url, type) => { if (url && canon(url) !== canon(primaryUrl) && !links.some((l) => canon(l.url) === canon(url))) links.push({ label, url, type }); };
+  if (firstReported) add(firstReported.domain, firstReported.url, 'reporting'); // the original, when the story links to another outlet's version
   const top = (source, f) => members.filter((m) => m.source === source).sort((a, b) => f(b) - f(a))[0];
   const hn = top('hn', (m) => m.engagement.points ?? 0);
   if (hn) add(`HN · ${hn.engagement.points} pts · ${hn.engagement.comments} comments`, hn.discussion_url ?? hn.url, 'discussion');
@@ -113,8 +137,9 @@ export function assembleStory(g, ctx) {
   // the merge is wrong (9/25: "Opus 5.5 is good at explainer videos" in the launch), the card still
   // points at the launch.
   const communityOnly = new Set(units.length > 1 ? units.filter((u) => u.families.every((f) => f === 'community')).flatMap((u) => u.item_ids) : []);
-  const rank = (it) => primaryRank(it) + (communityOnly.has(it.id) && primaryRank(it) >= 6 ? 2 : 0);
+  const rank = (it) => primaryRank(it) + (communityOnly.has(it.id) && primaryRank(it) >= 5 ? 4 : 0);
   const primaryItem = [...items].sort((a, b) => rank(a) - rank(b) || (b.engagement.points ?? 0) - (a.engagement.points ?? 0))[0];
+  const outlet = betterOutlet(primaryItem, items);
   const artifacts = items.map(artifactOf).filter(Boolean);
   const vendors = [...new Set(artifacts.map((a) => a.vendor).filter(Boolean))];
   const vendor = vendors.sort((a, b) => artifacts.filter((x) => x.vendor === b).length - artifacts.filter((x) => x.vendor === a).length)[0] ?? null;
@@ -145,8 +170,9 @@ export function assembleStory(g, ctx) {
     keys,
     member_urls: memberUrls,
     members: pickMembers(items, 8, rank).map((m) => ({ id: m.id, source: m.source, family: m.family, kind: kindOf(m), domain: m.domain, title: m.title, url: m.url, snippet: m.snippet, date: itemDate(m) })),
-    primary: { url: primaryItem.url, class: primaryRank(primaryItem) === 5.5 ? 'reporting' : PRIMARY_CLASS[primaryRank(primaryItem)], title: primaryItem.title, domain: primaryItem.domain },
-    also: also(items, primaryItem.url),
+    primary: outlet ? { url: outlet.url, class: 'reporting', title: primaryItem.title, domain: outlet.domain, first_reported: { url: primaryItem.url, domain: primaryItem.domain } }
+      : { url: primaryItem.url, class: classOf(primaryRank(primaryItem)), title: primaryItem.title, domain: primaryItem.domain },
+    also: also(items, outlet?.url ?? primaryItem.url, outlet ? primaryItem : null),
     evidence: evidence(items),
     official: {
       artifacts,

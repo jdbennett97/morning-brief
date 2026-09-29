@@ -17,6 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { canon } from '../engine/lib/canon.mjs';
+import { accessOf } from '../engine/lib/outlets.mjs';
 import { truncate } from '../engine/lib/text.mjs';
 import { seededShuffle } from '../engine/stages/judge.mjs';
 
@@ -34,9 +35,9 @@ const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 
 /** A story as the labeling page shows it: no scores, no placement. */
 function blindStory(sid, s) {
-  const members = s.members.slice(0, MEMBERS_MAX).map((m) => ({ where: whereOf(m), date: m.date?.slice(0, 10) ?? null, title: truncate(m.title, 200), url: m.url }));
+  const members = s.members.slice(0, MEMBERS_MAX).map((m) => ({ where: whereOf(m), access: accessOf(m.domain), date: m.date?.slice(0, 10) ?? null, title: truncate(m.title, 200), url: m.url }));
   return {
-    sid, kind: 'story', title: truncate(s.primary.title ?? s.headline, 200), url: s.primary.url, where: s.primary.domain,
+    sid, kind: 'story', title: truncate(s.primary.title ?? s.headline, 200), url: s.primary.url, where: s.primary.domain, access: accessOf(s.primary.domain),
     date: s.earliest_published_at?.slice(0, 10) ?? s.members.map((m) => m.date).filter(Boolean).sort()[0]?.slice(0, 10) ?? null,
     snippet: truncate(s.members.find((m) => m.snippet)?.snippet?.replace(/\s+/g, ' '), 220) ?? '',
     members, n_sources: new Set(s.members.map((m) => m.source)).size, urls: s.member_urls,
@@ -47,9 +48,9 @@ function blindStory(sid, s) {
 function blindDropped(u, itemsById) {
   const items = u.item_ids.map((id) => itemsById.get(id)).filter(Boolean);
   return {
-    sid: `d_${u.uid}`, kind: 'dropped', title: truncate(u.title, 200), url: u.url, where: items[0]?.domain ?? null,
+    sid: `d_${u.uid}`, kind: 'dropped', title: truncate(u.title, 200), url: u.url, where: items[0]?.domain ?? null, access: accessOf(items[0]?.domain),
     date: u.earliest_published_at?.slice(0, 10) ?? null, snippet: truncate(items.find((i) => i.snippet)?.snippet?.replace(/\s+/g, ' '), 220) ?? '',
-    members: items.slice(0, MEMBERS_MAX).map((i) => ({ where: whereOf(i), date: i.published_at?.slice(0, 10) ?? null, title: truncate(i.title, 200), url: i.url })),
+    members: items.slice(0, MEMBERS_MAX).map((i) => ({ where: whereOf(i), access: accessOf(i.domain), date: i.published_at?.slice(0, 10) ?? null, title: truncate(i.title, 200), url: i.url })),
     n_sources: u.sources.length, urls: [...new Set(items.flatMap((i) => [i.url, i.discussion_url]).filter(Boolean).map(canon).filter(Boolean))].sort(),
   };
 }
@@ -119,14 +120,16 @@ function importLabels(docFile) {
     if (!s) throw new Error(`${doc.day}: label for ${sid}, which isn't in the batch`);
     return {
       day: doc.day, split: batch.split, sid, kind: s.kind, label: l.label, reasons: l.reasons ?? [], note: l.note ?? '', title: s.title,
-      urls: s.urls, not_same: (l.not_same ?? []).map((i) => s.members[i]?.url).filter(Boolean), dup_of: l.dup_of ?? null, at: l.at ?? null,
+      urls: s.urls, not_same: (l.not_same ?? []).map((i) => s.members[i]?.url).filter(Boolean), dup_of: l.dup_of ?? null,
+      link: s.url, where: s.where, blocked: Boolean(l.blocked), at: l.at ?? null,
     };
   });
   const day = { day: doc.day, split: batch.split, day_tag: doc.day_tag ?? null, top3: (doc.top3 ?? []).map((sid) => ({ sid, title: stories.get(sid)?.title ?? null })), labeled: rows.length, of: batch.count, done_at: doc.done_at ?? null };
   replaceDay(path.join(LABELS, 'labels.jsonl'), doc.day, rows);
   replaceDay(path.join(LABELS, 'days.jsonl'), doc.day, [day]);
   const n = (k) => rows.filter((r) => r.label === k).length;
-  console.log(`${doc.day}: ${rows.length} of ${batch.count} labeled (must ${n('must')}, want ${n('want')}, meh ${n('meh')}, no ${n('no')})${day.day_tag ? `; ${day.day_tag} day` : ''}${doc.done_at ? '; finished' : ''}`);
+  const blocked = rows.filter((r) => r.blocked).length;
+  console.log(`${doc.day}: ${rows.length} of ${batch.count} labeled (must ${n('must')}, want ${n('want')}, meh ${n('meh')}, no ${n('no')})${blocked ? `; ${blocked} links you couldn't open` : ''}${day.day_tag ? `; ${day.day_tag} day` : ''}${doc.done_at ? '; finished' : ''}`);
 }
 
 const [cmd, arg] = process.argv.slice(2);

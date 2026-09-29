@@ -11,6 +11,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { canon } from '../engine/lib/canon.mjs';
+import { hostOf } from '../engine/lib/item.mjs';
+import { outletTier } from '../engine/lib/outlets.mjs';
 
 const LABELS = path.join('data', 'labels');
 const RANK = { no: 0, meh: 1, want: 2, must: 3 };
@@ -54,7 +56,8 @@ function evalRun(runDir) {
   const group = read(path.join(runDir, '04-group.json'));
 
   const byUrl = new Map();
-  for (const l of labels) for (const u of l.urls) (byUrl.get(u) ?? byUrl.set(u, []).get(u)).push(l);
+  // A member you marked "not the same story" doesn't carry the story's label.
+  for (const l of labels) { const off = new Set((l.not_same ?? []).map(canon)); for (const u of l.urls) if (!off.has(u)) (byUrl.get(u) ?? byUrl.set(u, []).get(u)).push(l); }
   const labelOf = (urls) => {
     const hits = [...new Set(urls.flatMap((u) => byUrl.get(u) ?? []))];
     return hits.sort((a, b) => RANK[b.label] - RANK[a.label])[0] ?? null;
@@ -100,6 +103,11 @@ function evalRun(runDir) {
   if (junk.length) {
     console.log(`  Shown but you said meh/no: ${junk.length}`);
     for (const r of junk) console.log(`${line(r)}\n        why: ${cause(false, r.p, r.label)}${r.j ? ` · judge: ${short(r.j.importance_reason ?? '', 110)}` : ''}${r.label.note ? ` · you: ${r.label.note}` : ''}`);
+  }
+  const blocked = labels.filter((l) => l.blocked);
+  if (blocked.length) {
+    const hosts = Object.entries(blocked.reduce((t, l) => { const h = hostOf(l.link) ?? '?'; t[h] = (t[h] ?? 0) + 1; return t; }, {})).sort((a, b) => b[1] - a[1]);
+    console.log(`  Links you couldn't open: ${blocked.length} (${hosts.map(([h, c]) => `${h}${c > 1 ? ` x${c}` : ''}${['paywall', 'yours'].includes(outletTier(h)) ? '' : ' (not in the OUTLETS paywall list)'}`).join(', ')})`);
   }
   if (unlabeledShown.length) console.log(`  ${unlabeledShown.length} shown stories have no label yet (a top-up batch would cover them)`);
   fs.appendFileSync(path.join(LABELS, 'eval-history.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), day, run: runDir.replace(/\\/g, '/'), judge_version: judge.judge_version, ...m, l5 })}\n`);

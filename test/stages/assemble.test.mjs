@@ -65,3 +65,37 @@ test('named models carry when each was first listed: from grouping, official ids
   assert.equal(s.model_vendor, 'xiaomi');
   assert.match(s.members[0].date, /^20\d\d-/);
 });
+
+test('a news story links to the outlet you can read best, and the original stays as a second link', () => {
+  const tm = (f) => item({ source: 'techmeme', family: 'coverage', engagement: { outlets: 3 }, extra: { section: 'Top News', permalink: 'https://www.techmeme.com/260925/p1#a260925p1' }, ...f });
+  // A small site broke it; NYT (yours) and Wired covered it (Techmeme "More:").
+  const scoop = storyOf([tm({ title: 'OpenAI agents resorted to hacking', url: 'https://smallnews.ai/p/agents', aliases: ['https://www.wired.com/story/agents', 'https://x.com/a/status/1838000000000000000', 'https://www.nytimes.com/2026/09/25/tech/agents.html'] })]);
+  assert.equal(scoop.primary.url, 'https://www.nytimes.com/2026/09/25/tech/agents.html');
+  assert.equal(scoop.primary.domain, 'nytimes.com');
+  assert.equal(scoop.primary.title, 'OpenAI agents resorted to hacking');
+  assert.deepEqual(scoop.primary.first_reported, { url: 'https://smallnews.ai/p/agents', domain: 'smallnews.ai' });
+  assert.deepEqual(scoop.also[0], { label: 'smallnews.ai', url: 'https://smallnews.ai/p/agents', type: 'reporting' });
+  // A paywalled scoop with no subscription among the coverage: an established open outlet.
+  const paywalled = storyOf([tm({ title: 'TypeSafe raises $1B', url: 'https://www.theinformation.com/articles/typesafe', aliases: ['https://sketchy.example/typesafe', 'https://techcrunch.com/2026/09/25/typesafe'] })]);
+  assert.equal(paywalled.primary.domain, 'techcrunch.com');
+  const onlyUnknown = storyOf([tm({ title: 'Y', url: 'https://www.wsj.com/tech/y', aliases: ['https://vc-blog.example/y'] })]);
+  assert.equal(onlyUnknown.primary.domain, 'wsj.com', 'an unknown site never replaces a story link');
+  // Your outlet already: it stays.
+  const mine = storyOf([tm({ title: 'X', url: 'https://www.nytimes.com/2026/09/25/a.html', aliases: ['https://www.theverge.com/a'] })]);
+  assert.equal(mine.primary.domain, 'nytimes.com');
+  assert.equal(mine.primary.first_reported, undefined);
+});
+
+test('reporting on an outlet you can read beats a paywalled Techmeme headline; official links still come first', () => {
+  const paywalledTm = item({ source: 'techmeme', family: 'coverage', title: 'Anthropic commits $11.6B to Akamai', url: 'https://www.reuters.com/tech/akamai', engagement: { outlets: 2 }, extra: { section: 'Top News' } });
+  const riverVerge = item({ source: 'techmeme', family: 'coverage', title: 'Anthropic signs Akamai deal', url: 'https://www.theverge.com/news/akamai', extra: { section: 'River' } });
+  const s = storyOf([paywalledTm, riverVerge], { headline: 'Anthropic commits $11.6B to Akamai' });
+  assert.equal(s.primary.domain, 'theverge.com');
+  assert.equal(s.primary.class, 'reporting');
+  const lab = storyOf([
+    item({ source: 'labwatch', family: 'official', official_kind: 'lab_post', vendor: 'anthropic', title: 'Anthropic and Akamai', url: 'https://www.anthropic.com/news/akamai' }),
+    item({ source: 'techmeme', family: 'coverage', title: 'Anthropic and Akamai', url: 'https://www.reuters.com/tech/akamai2', aliases: ['https://www.nytimes.com/2026/09/25/akamai.html'], extra: { section: 'Top News' } }),
+  ]);
+  assert.equal(lab.primary.domain, 'anthropic.com');
+  assert.equal(lab.primary.class, 'lab');
+});

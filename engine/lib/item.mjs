@@ -13,7 +13,7 @@ function isoOrNull(v) {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
-function hostOf(url) {
+export function hostOf(url) {
   try { return new URL(url).hostname.toLowerCase().replace(/^www\./, ''); } catch { return null; }
 }
 
