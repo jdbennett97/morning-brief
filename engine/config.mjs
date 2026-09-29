@@ -136,9 +136,9 @@ export const POPULARITY = {
 };
 
 // Judge (§3.5): chunks judged in parallel; members shown per story; a wall-clock budget for the
-// whole stage, so a run of dropped connections ends as a backup or failed edition inside CI's
-// 30-minute job instead of crashing it.
-export const JUDGE = { chunks: 2, maxMembers: 5, snippetChars: 300, budgetMs: 12 * 60_000 };
+// judge model and another for the backup (no new calls after it), so a run of dropped
+// connections ends as a backup or failed edition inside CI's 30-minute job instead of crashing it.
+export const JUDGE = { chunks: 2, maxMembers: 5, snippetChars: 300, budgetMs: 8 * 60_000 };
 
 // Select (§3.6). staleModelHours: a model first listed this long before the window opened is
 // not new today (a 1-day buffer, since OpenRouter sometimes lists a model a day before launch).

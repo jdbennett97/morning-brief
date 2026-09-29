@@ -108,7 +108,8 @@ export default {
     const checks = { bad: 0, coerced: 0 };
     let backupUsed = false;
     const modelVersions = new Set();
-    const deadline = Date.now() + JUDGE.budgetMs;
+    // Each model gets its own time budget, so a judge model that ate its time still leaves the backup its turn.
+    const deadline = { judge: Date.now() + JUDGE.budgetMs, bulk: Infinity };
     // Judge `ids` with `role`. A truncated, timed-out or dropped call is split in half (depth <= 2),
     // since shorter answers fail less; both halves are tried. Dropped connections aren't retried at
     // the same size (splitting replaces that), which also spares the judge model's daily quota.
@@ -116,7 +117,7 @@ export default {
     const SPLIT = /^(max_tokens|timeout|network:)/;
     const judgeIds = async (ids, role, depth = 0) => {
       if (!ids.length) return null;
-      if (Date.now() > deadline) return `time_budget (${JUDGE.budgetMs / 60_000} min for the judge stage)`;
+      if (Date.now() > deadline[role]) return `time_budget (${JUDGE.budgetMs / 60_000} min for the ${role === 'judge' ? 'judge' : 'backup'} model)`;
       const res = await ctx.llm.call({
         stage: 'judge', role, system, user: userFor(ids), schema, thinkingLevel: role === 'judge' ? LLM.thinking.judge : LLM.thinking.judge_backup,
         maxOutputTokens: 65_536, expectOutputTokens: 250 * ids.length + 4000, retryNetwork: false,
@@ -150,6 +151,7 @@ export default {
     }
     if (missing.length) { // whatever is still unscored goes to the backup model, in the same chunk size
       backupUsed = true;
+      deadline.bulk = Date.now() + JUDGE.budgetMs;
       const backupErrors = await Promise.all(chunksOf(missing).map((c) => judgeIds(c, 'bulk')));
       missing = pending();
       const backupError = backupErrors.find(Boolean);

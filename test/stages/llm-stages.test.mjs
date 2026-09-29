@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import ainews from '../../engine/sources/ainews.mjs';
+import { JUDGE } from '../../engine/config.mjs';
 import { makeItem } from '../../engine/lib/item.mjs';
 import { parseProfile } from '../../engine/lib/profile.mjs';
 import extractStage, { issueParts } from '../../engine/stages/extract.mjs';
@@ -218,6 +219,21 @@ test('judge: ids still missing after the retry go to the backup, which reports i
   assert.equal(p.failed, false);
   assert.deepEqual(p.flags.map((f) => [f.code, f.text]), [['judge_partial', '1 of 4 stories could not be ranked today']]);
   assert.equal(p.unjudged.length, 1);
+});
+
+test('judge: a judge model that runs out of time still leaves the backup its own time budget', async () => {
+  const saved = JUDGE.budgetMs;
+  JUDGE.budgetMs = 20;
+  try {
+    const llm = fakeLlm(async (req) => {
+      if (req.role === 'judge') { await new Promise((r) => setTimeout(r, 40)); return { error: 'network: fetch failed (ECONNRESET)' }; }
+      return answer(sidsIn(req.user));
+    });
+    const out = await judgeStage.run(jctx(llm), { assemble: { stories: ['a', 'b', 'c', 'd'].map(story) } });
+    assert.equal(llm.requests.filter((r) => r.role === 'judge').length, 2, 'no splits once the judge model is out of time');
+    assert.equal(Object.keys(out.judged).length, 4);
+    assert.equal(out.failed, false);
+  } finally { JUDGE.budgetMs = saved; }
 });
 
 test('judge: a story block shows when each named model was first listed, each member\'s date and an X post\'s account', () => {
