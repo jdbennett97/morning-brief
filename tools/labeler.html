@@ -162,6 +162,7 @@ const PLACE = { big: 'Big news', worth: 'Worth your time', lane: 'Worth reading'
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const groupOf = (label) => (RANK[label] >= 2 ? 'pos' : 'neg');
+const placeOf = (e) => (e.overflowed ? 'overflow' : e.placement); // Worth past the card cap is a headline only
 
 const S = { db: null, index: {}, day: null, doc: null, labels: {}, dayTag: null, top3: [], doneAt: null, engine: null, filter: 'todo', unsub: null };
 
@@ -209,10 +210,11 @@ function storyHtml(s, idx) {
   const e = S.engine?.engine?.[s.sid];
   let engine = '';
   if (e) {
-    const shown = ['big', 'worth', 'lane'].includes(e.placement);
-    const cleared = shown || e.placement === 'overflow' || e.placement === 'unranked';
-    const verdict = !l.label ? '' : RANK[l.label] >= 2 && !cleared ? 'Engine missed this' : RANK[l.label] <= 1 && shown ? 'Engine showed this' : l.label === 'must' && e.placement === 'overflow' ? 'Engine gave it a headline only' : '';
-    engine = `<div class="engine ${verdict ? (RANK[l.label] >= 2 ? 'miss' : 'junk') : ''}"><span class="pill ${esc(e.placement === 'unranked' ? 'worth' : e.placement)}">${esc(PLACE[e.placement] ?? e.placement)}</span>${e.I != null ? `<span class="count">I${e.I}·R${e.R}</span>` : ''}${verdict ? `<span class="verdict">${verdict}</span>` : ''}${e.importance_reason ? `<span class="why">${esc(e.importance_reason)}</span>` : e.reason ? `<span class="why">Screening: ${esc(e.reason)}</span>` : ''}</div>`;
+    const place = placeOf(e);
+    const shown = ['big', 'worth', 'lane'].includes(place);
+    const cleared = shown || place === 'overflow' || place === 'unranked';
+    const verdict = !l.label ? '' : RANK[l.label] >= 2 && !cleared ? 'Engine missed this' : RANK[l.label] <= 1 && shown ? 'Engine showed this' : l.label === 'must' && place === 'overflow' ? 'Engine gave it a headline only' : '';
+    engine = `<div class="engine ${verdict ? (RANK[l.label] >= 2 ? 'miss' : 'junk') : ''}"><span class="pill ${esc(place === 'unranked' ? 'worth' : place)}">${esc(PLACE[place] ?? place)}</span>${e.I != null ? `<span class="count">I${e.I}·R${e.R}</span>` : ''}${verdict ? `<span class="verdict">${verdict}</span>` : ''}${e.importance_reason ? `<span class="why">${esc(e.importance_reason)}</span>` : e.reason ? `<span class="why">Screening: ${esc(e.reason)}</span>` : ''}</div>`;
   }
   return `<article class="story${l.label ? ' done' : ''}" id="st-${esc(s.sid)}" data-sid="${esc(s.sid)}" tabindex="0" aria-label="Story ${idx + 1}">
   <div class="title"><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a></div>
@@ -281,8 +283,9 @@ function renderWrapup() {
     for (const s of S.doc.stories) {
       const l = S.labels[s.sid]?.label; const e = S.engine.engine[s.sid];
       if (!l || !e) continue;
-      const shown = ['big', 'worth', 'lane'].includes(e.placement);
-      const cleared = shown || ['overflow', 'unranked'].includes(e.placement);
+      const place = placeOf(e);
+      const shown = ['big', 'worth', 'lane'].includes(place);
+      const cleared = shown || ['overflow', 'unranked'].includes(place);
       if (RANK[l] >= 2 && !cleared) miss++; else if (RANK[l] <= 1 && shown) junk++; else agree++;
     }
     $('summary').innerHTML = `<b>${agree}</b> agree · <b>${miss}</b> the engine missed · <b>${junk}</b> it showed that you wouldn't. Disagreements are highlighted; a one-line "why" on any of them helps most.`;

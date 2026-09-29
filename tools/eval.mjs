@@ -16,6 +16,7 @@ const LABELS = path.join('data', 'labels');
 const RANK = { no: 0, meh: 1, want: 2, must: 3 };
 const CLEARED = new Set(['big', 'worth', 'lane', 'overflow', 'unranked']);
 const CARD = new Set(['big', 'worth', 'lane']);
+const isCard = (p) => CARD.has(p.placement) && !p.overflowed; // Worth past the card cap is a headline in the overflow list
 const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 const readJsonl = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l)) : []);
 const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : 'n/a');
@@ -71,15 +72,15 @@ function evalRun(runDir) {
 
   const labeled = rows.filter((r) => r.label);
   const want = labeled.filter((r) => RANK[r.label.label] >= RANK.want);
-  const cards = rows.filter((r) => CARD.has(r.p.placement));
+  const cards = rows.filter((r) => isCard(r.p));
   const big = rows.filter((r) => r.p.placement === 'big');
   const unlabeledShown = rows.filter((r) => !r.label && CLEARED.has(r.p.placement));
   const misses = want.filter((r) => !CLEARED.has(r.p.placement));
-  const junk = labeled.filter((r) => CARD.has(r.p.placement) && RANK[r.label.label] <= RANK.meh);
+  const junk = labeled.filter((r) => isCard(r.p) && RANK[r.label.label] <= RANK.meh);
   const m = {
     labeled: labeled.length, stories: rows.length, must_want: want.length,
     big: big.length, big_no_or_meh: big.filter((r) => r.label && RANK[r.label.label] <= RANK.meh).length, big_want: big.filter((r) => r.label?.label === 'want').length,
-    must_want_cleared: want.filter((r) => CLEARED.has(r.p.placement)).length, must_want_carded: want.filter((r) => CARD.has(r.p.placement)).length,
+    must_want_cleared: want.filter((r) => CLEARED.has(r.p.placement)).length, must_want_carded: want.filter((r) => isCard(r.p)).length,
     cards: cards.length, cards_labeled: cards.filter((r) => r.label).length, cards_no: cards.filter((r) => r.label?.label === 'no').length,
     unlabeled_shown: unlabeledShown.length,
   };
@@ -91,7 +92,7 @@ function evalRun(runDir) {
   console.log(`  L3 your must/want stories: ${m.must_want}; cleared ${pct(m.must_want_cleared, m.must_want)} (goal 90%), as cards ${pct(m.must_want_carded, m.must_want)} (goal 80%)`);
   console.log(`  L4 cards: ${m.cards}, labeled no ${pct(m.cards_no, m.cards_labeled)} of the ${m.cards_labeled} labeled (goal <= 15%)`);
   if (l5) console.log(`  L5 quiet day: ${m.cards} cards vs at most ${l5.cards_allowed}; ${l5.low_cards} cards at importance <= 2 outside the lane (must be 0)`);
-  const line = (r) => `    ${r.label.label.padEnd(4)} ${String(r.p.placement).padEnd(8)} ${r.p.I != null ? `I${r.p.I}·R${r.p.R}` : '     '}  ${short(r.headline)}`;
+  const line = (r) => `    ${r.label.label.padEnd(4)} ${String(r.p.overflowed ? 'overflow' : r.p.placement).padEnd(8)} ${r.p.I != null ? `I${r.p.I}·R${r.p.R}` : '     '}  ${short(r.headline)}`;
   if (misses.length) {
     console.log(`  Missed (your must/want below the bar): ${misses.length}`);
     for (const r of misses.sort((a, b) => RANK[b.label.label] - RANK[a.label.label])) console.log(`${line(r)}\n        why: ${cause(true, r.p, r.label)}${r.j ? ` · judge: ${short(r.j.importance_reason ?? '', 110)}` : ''}${r.label.note ? ` · you: ${r.label.note}` : ''}`);
