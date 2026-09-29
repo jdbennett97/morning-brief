@@ -137,22 +137,32 @@ function evalGrouping(runDir) {
   const find = (u) => (parent[u] === u ? u : (parent[u] = find(parent[u])));
   for (const [a, b] of g.same) parent[find(a)] = find(b);
   const goldOf = new Map(Object.entries(runOf).flatMap(([gid, uids]) => uids.map((uid) => [uid, gid])));
+  // A merged pair is scored only when both units are in the gold set; pairs with a unit the gold
+  // set doesn't cover (9/24: most of the 14-unit Meta Connect story, one story by D7) are counted
+  // apart, with the stories they come from.
   let pairs = 0;
   let right = 0;
+  const unscored = [];
   for (const s of group.stories) {
+    let n = 0;
     for (let i = 0; i < s.unit_ids.length; i++) {
       for (let j = i + 1; j < s.unit_ids.length; j++) {
-        pairs++;
         const a = goldOf.get(s.unit_ids[i]);
         const b = goldOf.get(s.unit_ids[j]);
-        if (a && b && find(a) === find(b)) right++;
+        if (!a || !b) { n++; continue; }
+        pairs++;
+        if (find(a) === find(b)) right++;
       }
     }
+    if (n) unscored.push({ n, units: s.unit_ids.length, headline: s.headline });
   }
+  unscored.sort((a, b) => b.n - a.n);
   const found = g.same.filter(([a, b]) => together(a, b));
   const violations = g.different.filter(([a, b]) => together(a, b));
   const unmapped = Object.entries(runOf).filter(([, u]) => !u.length).map(([gid]) => gid);
-  console.log(`${day} · ${runDir}: precision ${pairs ? (right / pairs).toFixed(2) : 'n/a'} (${right}/${pairs} merged pairs right), recall ${(found.length / g.same.length).toFixed(2)} (${found.length}/${g.same.length}), must-not violations ${violations.length}${violations.length ? ` [${violations.map((p) => p.join('~')).join(' ')}]` : ''}${unmapped.length ? `; gold units not found in this run: ${unmapped.join(' ')}` : ''}`);
+  const nUnscored = unscored.reduce((t, x) => t + x.n, 0);
+  console.log(`${day} · ${runDir}: precision ${pairs ? (right / pairs).toFixed(2) : 'n/a'} (${right}/${pairs} scored merged pairs right), recall ${(found.length / g.same.length).toFixed(2)} (${found.length}/${g.same.length}), must-not violations ${violations.length}${violations.length ? ` [${violations.map((p) => p.join('~')).join(' ')}]` : ''}${unmapped.length ? `; gold units not found in this run: ${unmapped.join(' ')}` : ''}`);
+  if (nUnscored) console.log(`  ${nUnscored} merged pairs outside the gold set, from ${unscored.length} stories; largest: ${unscored.slice(0, 3).map((x) => `"${short(x.headline, 60)}" (${x.units} units)`).join(', ')}`);
   return { right, pairs, found: found.length, same: g.same.length, violations: violations.length };
 }
 
