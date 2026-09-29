@@ -1,0 +1,443 @@
+<title>Morning Brief Labels</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; a sticky desk bar (day, progress, filter), then story cards, then the day's wrap-up. */
+:root {
+  --bg: #f4f6f8; --surface: #ffffff; --fg: #17202b; --muted: #5d6877; --line: #dce1e7;
+  --must: #2447c9; --must-soft: #e3e9fd; --want: #3c6f9e; --want-soft: #e5eef7;
+  --meh: #6b7280; --meh-soft: #eceef1; --no: #b4442f; --no-soft: #f8e6e2;
+  --flag: #a15c00; --flag-soft: #fbefdc; --ok: #2e7d4f;
+  --ui: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f141a; --surface: #161d26; --fg: #e5e9ee; --muted: #95a1b1; --line: #27313d;
+  --must: #8aa4ff; --must-soft: #1d2748; --want: #86b3dc; --want-soft: #182838;
+  --meh: #a3abb6; --meh-soft: #222a34; --no: #f0917d; --no-soft: #3a1f1a;
+  --flag: #f2b35e; --flag-soft: #33260f; --ok: #7fcf9e; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0f141a; --surface: #161d26; --fg: #e5e9ee; --muted: #95a1b1; --line: #27313d;
+  --must: #8aa4ff; --must-soft: #1d2748; --want: #86b3dc; --want-soft: #182838;
+  --meh: #a3abb6; --meh-soft: #222a34; --no: #f0917d; --no-soft: #3a1f1a;
+  --flag: #f2b35e; --flag-soft: #33260f; --ok: #7fcf9e; color-scheme: dark }
+
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--fg); font: 15px/1.45 var(--ui); padding-inline: 16px; padding-block: 0 48px }
+a { color: inherit }
+button, select, input { font: inherit; color: inherit }
+button { cursor: pointer }
+:focus-visible { outline: 2px solid var(--must); outline-offset: 2px }
+.wrap { max-width: 720px; margin: 0 auto; display: grid; gap: 14px }
+
+.desk { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); padding-block: 12px 10px; border-bottom: 1px solid var(--line); display: grid; gap: 8px }
+.desk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px }
+.brand { font-weight: 700; letter-spacing: 0.01em; margin-right: auto }
+.brand small { font: 500 11px var(--mono); color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; margin-left: 6px }
+select#day { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; max-width: 100% }
+.split { font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: 0.08em; padding: 2px 7px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted) }
+.split.test { color: var(--flag); border-color: var(--flag); background: var(--flag-soft) }
+.progress { flex: 1 1 160px; display: flex; align-items: center; gap: 10px; min-width: 0 }
+.bar { flex: 1; height: 6px; background: var(--line); border-radius: 99px; overflow: hidden }
+.bar i { display: block; height: 100%; width: 0; background: var(--must); transition: width .25s }
+.count { font: 500 12px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface) }
+.seg button { border: 0; background: none; padding: 5px 10px; font-size: 13px; color: var(--muted) }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg) }
+.save { font: 12px var(--mono); color: var(--muted); min-height: 1em }
+.save.err { color: var(--no) }
+
+.note { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; color: var(--muted); font-size: 14px }
+.note b { color: var(--fg) }
+
+.story { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 8px; scroll-margin-top: 130px }
+.story:focus { outline: none; border-color: var(--must) }
+.story.done { opacity: 0.72 }
+.story.done:focus-within, .story.done:hover { opacity: 1 }
+.title { font-size: 16.5px; font-weight: 600; line-height: 1.3; text-wrap: balance; overflow-wrap: anywhere }
+.title a { text-decoration: none }
+.title a:hover { text-decoration: underline }
+.meta { font: 12px var(--mono); color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; overflow-wrap: anywhere }
+.snippet { color: var(--muted); font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere }
+.snippet.open { -webkit-line-clamp: unset; display: block }
+
+.labels { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px }
+.labels button { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; min-height: 44px; font-weight: 600; font-size: 14px; display: grid; place-items: center; gap: 0; padding: 4px }
+.labels button kbd { font: 10px var(--mono); color: var(--muted); font-weight: 400 }
+.labels [data-v="must"][aria-pressed="true"] { background: var(--must); border-color: var(--must); color: var(--surface) }
+.labels [data-v="want"][aria-pressed="true"] { background: var(--want-soft); border-color: var(--want); color: var(--want) }
+.labels [data-v="meh"][aria-pressed="true"] { background: var(--meh-soft); border-color: var(--meh); color: var(--meh) }
+.labels [data-v="no"][aria-pressed="true"] { background: var(--no-soft); border-color: var(--no); color: var(--no) }
+.labels [aria-pressed="true"] kbd { color: inherit; opacity: .7 }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px }
+.chips button { border: 1px dashed var(--line); background: none; border-radius: 99px; padding: 3px 10px; font-size: 12.5px; color: var(--muted) }
+.chips button[aria-pressed="true"] { border-style: solid; border-color: var(--fg); color: var(--fg); background: var(--meh-soft) }
+
+details { border-top: 1px solid var(--line); padding-top: 8px }
+summary { cursor: pointer; font-size: 13px; color: var(--muted); list-style: none; display: flex; gap: 8px; align-items: center }
+summary::-webkit-details-marker { display: none }
+summary::before { content: "▸"; font-size: 11px }
+details[open] summary::before { content: "▾" }
+.flagged { color: var(--flag); font: 11px var(--mono) }
+.members { display: grid; gap: 8px; margin-top: 8px }
+.member { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: start; font-size: 13.5px; min-width: 0 }
+.member .mt { min-width: 0; overflow-wrap: anywhere }
+.member .mm { font: 11.5px var(--mono); color: var(--muted); grid-column: 1 }
+.member label { grid-row: 1 / span 2; grid-column: 2; font-size: 12px; color: var(--muted); display: flex; gap: 4px; align-items: center; white-space: nowrap }
+.extra { display: grid; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--muted) }
+.extra select, .extra input { width: 100%; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; font-size: 14px; color: var(--fg) }
+
+.engine { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; font-size: 13px; border-radius: 8px; padding: 8px 10px; background: var(--bg) }
+.engine.miss, .engine.junk { background: var(--flag-soft) }
+.pill { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: 0.06em; padding: 2px 7px; border-radius: 99px; border: 1px solid currentColor }
+.pill.big { color: var(--must) } .pill.worth, .pill.lane { color: var(--want) } .pill.overflow { color: var(--meh) } .pill.below, .pill.dropped { color: var(--muted) }
+.engine .why { color: var(--muted); flex-basis: 100%; overflow-wrap: anywhere }
+.engine .verdict { font-weight: 600; color: var(--flag) }
+
+.wrapup { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 14px }
+.wrapup h2 { font-size: 16px; margin: 0 }
+.field { display: grid; gap: 6px }
+.field > span { font-size: 13px; color: var(--muted) }
+.top3 { display: grid; gap: 4px }
+.top3 button { text-align: left; border: 1px solid var(--line); background: none; border-radius: 8px; padding: 7px 10px; font-size: 14px; display: flex; gap: 8px; align-items: baseline; overflow-wrap: anywhere }
+.top3 button[aria-pressed="true"] { border-color: var(--must); background: var(--must-soft) }
+.top3 button b { font: 12px var(--mono); color: var(--must); min-width: 1.2em }
+.actions { display: flex; flex-wrap: wrap; gap: 8px }
+.primary { background: var(--fg); color: var(--bg); border: 0; border-radius: 8px; padding: 10px 16px; font-weight: 600 }
+.secondary { background: none; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px }
+.summary-line { font-size: 14px }
+.empty { text-align: center; padding: 40px 12px }
+@media (prefers-reduced-motion: reduce) { .bar i { transition: none } }
+</style>
+
+<div class="wrap">
+  <header class="desk">
+    <div class="desk-row">
+      <div class="brand">Morning Brief <small>labels</small></div>
+      <select id="day" aria-label="Day"><option>Loading days…</option></select>
+      <span class="split" id="split" hidden></span>
+    </div>
+    <div class="desk-row">
+      <div class="progress"><div class="bar"><i id="bar"></i></div><span class="count" id="count">0 / 0</span></div>
+      <div class="seg" role="group" aria-label="Show">
+        <button id="f-todo" aria-pressed="true">To do</button><button id="f-all" aria-pressed="false">All</button>
+      </div>
+    </div>
+    <div class="save" id="save" aria-live="polite"></div>
+  </header>
+
+  <div class="note" id="intro">
+    <b>How to label:</b> for each story, would you want it in your morning brief? <b>Must</b>: you'd be annoyed to miss it. <b>Want</b>: glad it's there. <b>Meh</b>: a headline is enough. <b>No</b>: leave it out. Reasons are optional. Open <b>Sources</b> to flag a story that mixes different events. Every tap saves. On a keyboard: 1-4 to label, J/K to move.
+  </div>
+
+  <main id="list" class="wrap"><div class="note empty">Loading stories…</div></main>
+
+  <section class="wrapup" id="wrapup" hidden>
+    <h2>Wrap up the day</h2>
+    <div class="field"><span>What kind of news day was it?</span>
+      <div class="seg" role="group" aria-label="Day type" id="daytag">
+        <button data-v="quiet" aria-pressed="false">Quiet</button><button data-v="normal" aria-pressed="false">Normal</button><button data-v="busy" aria-pressed="false">Busy</button>
+      </div>
+    </div>
+    <div class="field"><span>Your top 3 (from your Must and Want stories, in order of taps)</span><div class="top3" id="top3"></div></div>
+    <div class="actions">
+      <button class="primary" id="finish">Finish day</button>
+      <button class="secondary" id="reveal" hidden>Show the engine's picks</button>
+      <button class="secondary" id="export" hidden>Export labels</button>
+    </div>
+    <div class="summary-line" id="summary"></div>
+  </section>
+</div>
+
+<script>
+const LABELS = [['must', 'Must'], ['want', 'Want'], ['meh', 'Meh'], ['no', 'No']];
+const REASONS = {
+  pos: [['release', 'Model release'], ['research', 'Research'], ['tool', 'Tool I’d use'], ['policy', 'Policy / safety'], ['industry', 'Industry']],
+  neg: [['not_topic', 'Not my topic'], ['not_important', 'Not important'], ['old_news', 'Old news'], ['low_quality', 'Low quality'], ['promo', 'Promo'], ['not_ai', 'Not AI']],
+};
+const RANK = { no: 0, meh: 1, want: 2, must: 3 };
+const PLACE = { big: 'Big news', worth: 'Worth your time', lane: 'Worth reading', overflow: 'Headline only', below: 'Below the bar', dropped: 'Screened out', unranked: 'Unranked', merged: 'Merged' };
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const groupOf = (label) => (RANK[label] >= 2 ? 'pos' : 'neg');
+
+const S = { db: null, index: {}, day: null, doc: null, labels: {}, dayTag: null, top3: [], doneAt: null, engine: null, filter: 'todo', unsub: null };
+
+// ---- saving: one write at a time to the day's labels doc, later edits coalesced into the next write ----
+let pending = null;
+let writing = false;
+function queue(patch) {
+  pending = merge(pending ?? {}, patch);
+  flush();
+}
+function merge(a, b) {
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) out[k] = v && typeof v === 'object' && !Array.isArray(v) && out[k] && typeof out[k] === 'object' && !Array.isArray(out[k]) ? merge(out[k], v) : v;
+  return out;
+}
+async function flush() {
+  if (writing || !pending || !S.db) return;
+  writing = true;
+  const patch = { ...pending, updated_at: new Date().toISOString() };
+  pending = null;
+  const ref = S.db.doc(`labels/${S.day}`);
+  setSave('Saving…');
+  try {
+    try { await ref.update(patch); } catch (e) {
+      if (e?.code !== 'invalid_argument') throw e;
+      await ref.set(merge({ day: S.day, labels: {}, day_tag: null, top3: [], done_at: null }, patch)); // the doc didn't exist yet
+    }
+    setSave('Saved');
+  } catch (e) {
+    pending = merge(patch, pending ?? {}); // keep the edit for the next try
+    setSave(`Couldn't save (${e?.code ?? 'error'}). Your last taps are kept here; tap again to retry.`, true);
+  } finally {
+    writing = false;
+    if (pending && !$('save').classList.contains('err')) flush();
+  }
+}
+function setSave(text, err = false) { const el = $('save'); el.textContent = text; el.classList.toggle('err', err); }
+
+// ---- rendering ----
+function storyHtml(s, idx) {
+  const l = S.labels[s.sid] ?? {};
+  const reasons = l.label ? REASONS[groupOf(l.label)] : [];
+  const others = S.doc.stories.filter((x) => x.sid !== s.sid).map((x) => [x.sid, x.title]).sort((a, b) => a[1].localeCompare(b[1]));
+  const flagged = (l.not_same?.length ? 1 : 0) + (l.dup_of ? 1 : 0);
+  const e = S.engine?.engine?.[s.sid];
+  let engine = '';
+  if (e) {
+    const shown = ['big', 'worth', 'lane'].includes(e.placement);
+    const cleared = shown || e.placement === 'overflow' || e.placement === 'unranked';
+    const verdict = !l.label ? '' : RANK[l.label] >= 2 && !cleared ? 'Engine missed this' : RANK[l.label] <= 1 && shown ? 'Engine showed this' : l.label === 'must' && e.placement === 'overflow' ? 'Engine gave it a headline only' : '';
+    engine = `<div class="engine ${verdict ? (RANK[l.label] >= 2 ? 'miss' : 'junk') : ''}"><span class="pill ${esc(e.placement === 'unranked' ? 'worth' : e.placement)}">${esc(PLACE[e.placement] ?? e.placement)}</span>${e.I != null ? `<span class="count">I${e.I}·R${e.R}</span>` : ''}${verdict ? `<span class="verdict">${verdict}</span>` : ''}${e.importance_reason ? `<span class="why">${esc(e.importance_reason)}</span>` : e.reason ? `<span class="why">Screening: ${esc(e.reason)}</span>` : ''}</div>`;
+  }
+  return `<article class="story${l.label ? ' done' : ''}" id="st-${esc(s.sid)}" data-sid="${esc(s.sid)}" tabindex="0" aria-label="Story ${idx + 1}">
+  <div class="title"><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a></div>
+  <div class="meta"><span>${esc(s.where ?? '')}</span>${s.date ? `<span>${esc(s.date.slice(5))}</span>` : ''}<span>${s.n_sources} source${s.n_sources === 1 ? '' : 's'}</span></div>
+  ${s.snippet ? `<div class="snippet" data-act="snip">${esc(s.snippet)}</div>` : ''}
+  <div class="labels" role="group" aria-label="Label">${LABELS.map(([v, t], k) => `<button data-act="label" data-v="${v}" aria-pressed="${l.label === v}">${t}<kbd>${k + 1}</kbd></button>`).join('')}</div>
+  ${reasons.length ? `<div class="chips" role="group" aria-label="Reasons (optional)">${reasons.map(([v, t]) => `<button data-act="reason" data-v="${v}" aria-pressed="${(l.reasons ?? []).includes(v)}">${t}</button>`).join('')}</div>` : ''}
+  ${engine}
+  <details${flagged ? ' open' : ''}><summary>Sources (${s.members.length})${flagged ? ' <span class="flagged">grouping flagged</span>' : ''}</summary>
+    <div class="members">${s.members.map((m, i) => `<div class="member"><div class="mt"><a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.title)}</a></div><div class="mm">${esc(m.where ?? '')}${m.date ? ` · ${esc(m.date.slice(5))}` : ''}</div>${s.members.length > 1 ? `<label><input type="checkbox" id="ns-${esc(s.sid)}-${i}" data-act="notsame" data-i="${i}" ${(l.not_same ?? []).includes(i) ? 'checked' : ''}> not the same story</label>` : ''}</div>`).join('')}</div>
+    <div class="extra">
+      <label for="dup-${esc(s.sid)}">Same event as another story here?</label>
+      <select id="dup-${esc(s.sid)}" data-act="dup"><option value="">No</option>${others.map(([sid, t]) => `<option value="${esc(sid)}" ${l.dup_of === sid ? 'selected' : ''}>${esc(t.length > 90 ? `${t.slice(0, 89)}…` : t)}</option>`).join('')}</select>
+      <label for="note-${esc(s.sid)}">${e ? 'Why? (optional)' : 'Note (optional)'}</label>
+      <input id="note-${esc(s.sid)}" data-act="note" value="${esc(l.note ?? '')}" placeholder="${e ? 'e.g. a real release, not coverage' : ''}" autocomplete="off">
+    </div>
+  </details>
+</article>`;
+}
+
+function visible() {
+  const all = S.doc?.stories ?? [];
+  return S.filter === 'todo' && !S.engine ? all.filter((s) => !S.labels[s.sid]?.label) : all;
+}
+
+function renderList() {
+  const list = $('list');
+  if (!S.doc) return;
+  const stories = visible();
+  const done = S.doc.stories.filter((s) => S.labels[s.sid]?.label).length;
+  $('count').textContent = `${done} / ${S.doc.stories.length} labeled`;
+  $('bar').style.width = `${(100 * done) / (S.doc.stories.length || 1)}%`;
+  list.innerHTML = stories.length ? stories.map((s) => storyHtml(s, S.doc.stories.indexOf(s))).join('')
+    : `<div class="note empty"><b>All ${S.doc.stories.length} stories labeled.</b> Wrap up the day below, or switch to All to review.</div>`;
+  $('wrapup').hidden = false;
+  renderWrapup();
+}
+
+function renderStory(sid) {
+  const el = $(`st-${sid}`);
+  const s = S.doc.stories.find((x) => x.sid === sid);
+  if (!el || !s) return renderList();
+  const open = el.querySelector('details')?.open;
+  const tmp = document.createElement('div');
+  tmp.innerHTML = storyHtml(s, S.doc.stories.indexOf(s));
+  const next = tmp.firstElementChild;
+  if (open) next.querySelector('details').open = true;
+  el.replaceWith(next);
+  const done = S.doc.stories.filter((x) => S.labels[x.sid]?.label).length;
+  $('count').textContent = `${done} / ${S.doc.stories.length} labeled`;
+  $('bar').style.width = `${(100 * done) / (S.doc.stories.length || 1)}%`;
+  renderWrapup();
+}
+
+function renderWrapup() {
+  for (const b of $('daytag').querySelectorAll('button')) b.setAttribute('aria-pressed', String(S.dayTag === b.dataset.v));
+  const good = S.doc.stories.filter((s) => RANK[S.labels[s.sid]?.label] >= 2);
+  $('top3').innerHTML = good.length ? good.map((s) => { const n = S.top3.indexOf(s.sid); return `<button data-sid="${esc(s.sid)}" aria-pressed="${n >= 0}"><b>${n >= 0 ? n + 1 : ''}</b>${esc(s.title)}</button>`; }).join('')
+    : '<span class="count">Label some stories Must or Want first.</span>';
+  $('finish').textContent = S.doneAt ? 'Finished' : 'Finish day';
+  $('finish').disabled = Boolean(S.doneAt);
+  $('reveal').hidden = !S.doneAt || Boolean(S.engine);
+  $('export').hidden = !S.downloads;
+  if (S.engine) {
+    let miss = 0; let junk = 0; let agree = 0;
+    for (const s of S.doc.stories) {
+      const l = S.labels[s.sid]?.label; const e = S.engine.engine[s.sid];
+      if (!l || !e) continue;
+      const shown = ['big', 'worth', 'lane'].includes(e.placement);
+      const cleared = shown || ['overflow', 'unranked'].includes(e.placement);
+      if (RANK[l] >= 2 && !cleared) miss++; else if (RANK[l] <= 1 && shown) junk++; else agree++;
+    }
+    $('summary').innerHTML = `<b>${agree}</b> agree · <b>${miss}</b> the engine missed · <b>${junk}</b> it showed that you wouldn't. Disagreements are highlighted; a one-line "why" on any of them helps most.`;
+  } else $('summary').textContent = S.doneAt ? '' : 'Finishing unlocks the engine’s picks for this day, so you label blind first.';
+}
+
+// ---- editing ----
+function edit(sid, change) {
+  const cur = { reasons: [], not_same: [], dup_of: null, note: '', ...(S.labels[sid] ?? {}) };
+  const next = { ...cur, ...change, at: new Date().toISOString() };
+  S.labels[sid] = next;
+  queue({ labels: { [sid]: next } });
+}
+/** Set (or, tapping the same one again, clear) a story's label; reasons from the other side of the scale are dropped. */
+function setLabel(sid, v, toggle = true) {
+  const l = S.labels[sid] ?? {};
+  if (toggle && l.label === v) edit(sid, { label: null, reasons: [] });
+  else edit(sid, { label: v, reasons: (l.reasons ?? []).filter((r) => REASONS[groupOf(v)].some(([x]) => x === r)) });
+  if (S.top3.includes(sid) && !(RANK[S.labels[sid].label] >= 2)) { S.top3 = S.top3.filter((x) => x !== sid); queue({ top3: S.top3 }); }
+}
+
+$('list').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-act]');
+  const card = ev.target.closest('.story');
+  if (!btn || !card) return;
+  const sid = card.dataset.sid;
+  const l = S.labels[sid] ?? {};
+  if (btn.dataset.act === 'label') {
+    setLabel(sid, btn.dataset.v); // the card stays where it is (no jump); "To do" hides it on the next load
+    renderStory(sid);
+  } else if (btn.dataset.act === 'reason') {
+    const v = btn.dataset.v;
+    const rs = new Set(l.reasons ?? []);
+    rs.has(v) ? rs.delete(v) : rs.add(v);
+    edit(sid, { reasons: [...rs] });
+    renderStory(sid);
+  } else if (btn.dataset.act === 'snip') btn.classList.toggle('open');
+});
+$('list').addEventListener('change', (ev) => {
+  const el = ev.target;
+  const card = el.closest('.story');
+  if (!card) return;
+  const sid = card.dataset.sid;
+  const l = S.labels[sid] ?? {};
+  if (el.dataset.act === 'notsame') {
+    const set = new Set(l.not_same ?? []);
+    el.checked ? set.add(Number(el.dataset.i)) : set.delete(Number(el.dataset.i));
+    edit(sid, { not_same: [...set].sort((a, b) => a - b) });
+    renderStory(sid);
+  } else if (el.dataset.act === 'dup') { edit(sid, { dup_of: el.value || null }); renderStory(sid); } else if (el.dataset.act === 'note') edit(sid, { note: el.value.trim() });
+});
+
+function move(dir) {
+  const cards = [...document.querySelectorAll('.story')];
+  const i = cards.indexOf(document.activeElement?.closest('.story'));
+  const next = cards[Math.max(0, Math.min(cards.length - 1, i + dir))];
+  if (next) { next.focus(); next.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+}
+document.addEventListener('keydown', (ev) => {
+  if (ev.target.matches('input, select, textarea') || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  const card = document.activeElement?.closest('.story');
+  if (/^[1-4]$/.test(ev.key) && card) {
+    ev.preventDefault();
+    const sid = card.dataset.sid;
+    setLabel(sid, LABELS[Number(ev.key) - 1][0], false);
+    const cards = [...document.querySelectorAll('.story')];
+    const nextSid = cards[cards.indexOf(card) + 1]?.dataset.sid;
+    if (S.filter === 'todo' && !S.engine) renderList(); else renderStory(sid);
+    const target = (nextSid && $(`st-${nextSid}`)) || document.querySelector('.story');
+    if (target) { target.focus(); target.scrollIntoView({ block: 'start' }); }
+  } else if (ev.key === 'j' || ev.key === 'ArrowDown') { if (card || document.activeElement === document.body) { ev.preventDefault(); move(card ? 1 : 0); } } else if (ev.key === 'k' || ev.key === 'ArrowUp') { if (card) { ev.preventDefault(); move(-1); } }
+});
+
+$('f-todo').onclick = () => { S.filter = 'todo'; $('f-todo').setAttribute('aria-pressed', 'true'); $('f-all').setAttribute('aria-pressed', 'false'); renderList(); };
+$('f-all').onclick = () => { S.filter = 'all'; $('f-all').setAttribute('aria-pressed', 'true'); $('f-todo').setAttribute('aria-pressed', 'false'); renderList(); };
+$('daytag').onclick = (ev) => { const b = ev.target.closest('button'); if (!b) return; S.dayTag = S.dayTag === b.dataset.v ? null : b.dataset.v; queue({ day_tag: S.dayTag }); renderWrapup(); };
+$('top3').onclick = (ev) => {
+  const b = ev.target.closest('button[data-sid]'); if (!b) return;
+  const sid = b.dataset.sid;
+  S.top3 = S.top3.includes(sid) ? S.top3.filter((x) => x !== sid) : [...S.top3, sid].slice(-3);
+  queue({ top3: S.top3 });
+  renderWrapup();
+};
+$('finish').onclick = () => { S.doneAt = new Date().toISOString(); queue({ done_at: S.doneAt }); renderWrapup(); };
+$('reveal').onclick = async () => {
+  $('reveal').disabled = true;
+  try {
+    const snap = await S.db.doc(`engine/${S.day}`).get();
+    if (!snap.exists) { setSave('The engine’s picks for this day aren’t loaded yet.', true); $('reveal').disabled = false; return; }
+    S.engine = snap.data();
+    S.filter = 'all';
+    $('f-all').setAttribute('aria-pressed', 'true'); $('f-todo').setAttribute('aria-pressed', 'false');
+    renderList();
+    window.scrollTo({ top: 0 });
+  } catch (e) { setSave(`Couldn't load the engine's picks (${e?.code ?? 'error'}).`, true); $('reveal').disabled = false; }
+};
+$('export').onclick = async () => {
+  try {
+    await S.downloads.save({ filename: `labels-${S.day}.json`, data: JSON.stringify({ day: S.day, labels: S.labels, day_tag: S.dayTag, top3: S.top3, done_at: S.doneAt }, null, 1) });
+    setSave('Exported');
+  } catch (e) { if (e?.code !== 'declined') setSave(`Export failed (${e?.code ?? 'error'}).`, true); }
+};
+
+// ---- loading ----
+function renderDays() {
+  const days = Object.entries(S.index).sort(([a], [b]) => b.localeCompare(a));
+  const sel = $('day');
+  sel.innerHTML = days.length ? days.map(([d, m]) => `<option value="${esc(d)}" ${d === S.day ? 'selected' : ''}>${esc(d)} · ${m.count} stories</option>`).join('') : '<option>No days loaded yet</option>';
+  const m = S.index[S.day];
+  $('split').hidden = !m;
+  if (m) { $('split').textContent = m.split === 'test' ? 'held-out test day' : 'tuning day'; $('split').className = `split ${m.split}`; }
+}
+async function openDay(day) {
+  if (!day || day === S.day && S.doc) return;
+  S.unsub?.();
+  Object.assign(S, { day, doc: null, labels: {}, dayTag: null, top3: [], doneAt: null, engine: null });
+  pending = null;
+  renderDays();
+  $('list').innerHTML = '<div class="note empty">Loading stories…</div>';
+  $('wrapup').hidden = true;
+  try {
+    const snap = await S.db.doc(`days/${day}`).get();
+    if (!snap.exists) { $('list').innerHTML = `<div class="note empty">No stories for ${esc(day)} yet.</div>`; return; }
+    S.doc = snap.data();
+  } catch (e) { $('list').innerHTML = `<div class="note empty">Couldn't load ${esc(day)} (${esc(e?.code ?? 'error')}). Reload to try again.</div>`; return; }
+  let first = true;
+  S.unsub = S.db.doc(`labels/${day}`).onSnapshot((snap) => {
+    const d = snap.exists ? snap.data() : {};
+    // Taps not yet saved win over what the store sends back.
+    const incoming = { ...(d.labels ?? {}), ...(pending?.labels ?? {}) };
+    const changed = first ? [] : [...new Set([...Object.keys(incoming), ...Object.keys(S.labels)])]
+      .filter((sid) => JSON.stringify(incoming[sid] ?? null) !== JSON.stringify(S.labels[sid] ?? null));
+    S.labels = incoming;
+    if (!pending || !('day_tag' in pending)) S.dayTag = d.day_tag ?? null;
+    if (!pending || !('top3' in pending)) S.top3 = d.top3 ?? [];
+    if (!pending || !('done_at' in pending)) S.doneAt = d.done_at ?? null;
+    if (first) { first = false; renderList(); return; }
+    // Our own saves come back unchanged; only edits from another device repaint their cards.
+    for (const sid of changed) if ($(`st-${sid}`)) renderStory(sid);
+    renderWrapup();
+  }, (e) => setSave(`Live updates stopped (${e?.code ?? 'error'}). Reload to reconnect.`, true));
+}
+
+(async () => {
+  const db = window.claude ? await claude.use('db') : null;
+  if (!db) { $('list').innerHTML = '<div class="note empty">This page keeps your labels in its own storage, which isn’t available in this view. Open it from claude.ai while signed in.</div>'; $('day').innerHTML = '<option>Unavailable</option>'; return; }
+  S.db = db;
+  window.claude.use('downloads').then((d) => { S.downloads = d; if (S.doc) renderWrapup(); });
+  db.doc('meta/index').onSnapshot((snap) => {
+    S.index = snap.exists ? snap.data().days ?? {} : {};
+    const hash = location.hash.slice(1);
+    const days = Object.keys(S.index).sort().reverse();
+    if (!S.day) openDay(S.index[hash] ? hash : days[0]); else renderDays();
+    if (!days.length) $('list').innerHTML = '<div class="note empty">No days to label yet. Claude loads each day’s stories here.</div>';
+  }, (e) => { $('list').innerHTML = `<div class="note empty">Couldn't reach the page's storage (${esc(e?.code ?? 'error')}). Reload to try again.</div>`; });
+  $('day').onchange = (ev) => { location.hash = ev.target.value; openDay(ev.target.value); };
+})();
+</script>

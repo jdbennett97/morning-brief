@@ -1,0 +1,157 @@
+#!/usr/bin/env node
+// The engine against your labels (data/labels/README.md) and the grouping gold set.
+//
+//   node tools/eval.mjs <run dir> [<run dir> ...]   labels vs the run's picks (gates L2-L5), misses and junk by likely cause
+//   node tools/eval.mjs grouping <run dir> [...]    grouping vs data/labels/gold-groups.json (gate 1)
+//
+// Labels map onto a run's stories through shared member URLs, so a run with different grouping
+// or prompts is scored on the same labels; a story that mixes labeled stories takes the highest
+// label. Every labels run appends its numbers to data/labels/eval-history.jsonl.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { canon } from '../engine/lib/canon.mjs';
+
+const LABELS = path.join('data', 'labels');
+const RANK = { no: 0, meh: 1, want: 2, must: 3 };
+const CLEARED = new Set(['big', 'worth', 'lane', 'overflow', 'unranked']);
+const CARD = new Set(['big', 'worth', 'lane']);
+const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+const readJsonl = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l)) : []);
+const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : 'n/a');
+const short = (s, n = 90) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** Why the engine and your label disagree, from your reason chips first, then the engine's own numbers. */
+function cause(miss, p, label) {
+  const r = label.reasons ?? [];
+  if (!miss) {
+    if (r.includes('old_news')) return 'old news (memory / stale-release rule)';
+    if (r.includes('not_topic')) return 'relevance (profile)';
+    if (r.includes('not_important')) return 'importance (judge)';
+    if (r.includes('low_quality') || r.includes('promo')) return 'source quality';
+    if (r.includes('not_ai')) return 'screening';
+    return 'judge scored too high';
+  }
+  if (p.placement === 'dropped') return 'screening dropped it';
+  if (p.below_reason === 'quality') return 'source quality rule';
+  if (p.below_reason === 'repeat' || p.below_reason === 'listed_before') return 'memory';
+  if (p.R != null && p.R <= 2) return 'relevance (profile)';
+  if (p.I != null && p.I <= 2) return 'importance (judge)';
+  return 'the bar (I3 needs R4)';
+}
+
+function evalRun(runDir) {
+  const fetch = read(path.join(runDir, '01-fetch.json'));
+  const day = fetch.edition;
+  const labels = readJsonl(path.join(LABELS, 'labels.jsonl')).filter((l) => l.day === day);
+  const dayRow = readJsonl(path.join(LABELS, 'days.jsonl')).find((d) => d.day === day);
+  if (!labels.length) { console.log(`${day}: no labels yet (${runDir})`); return null; }
+  const assemble = read(path.join(runDir, '05-assemble.json'));
+  const sel = read(path.join(runDir, '07-select.json'));
+  const judge = read(path.join(runDir, '06-judge.json'));
+  const normalize = read(path.join(runDir, '03-normalize.json'));
+  const group = read(path.join(runDir, '04-group.json'));
+
+  const byUrl = new Map();
+  for (const l of labels) for (const u of l.urls) (byUrl.get(u) ?? byUrl.set(u, []).get(u)).push(l);
+  const labelOf = (urls) => {
+    const hits = [...new Set(urls.flatMap((u) => byUrl.get(u) ?? []))];
+    return hits.sort((a, b) => RANK[b.label] - RANK[a.label])[0] ?? null;
+  };
+  // The run's stories, plus the units screening dropped (as stories that never cleared).
+  const itemsById = new Map(normalize.items.map((i) => [i.id, i]));
+  const rows = [
+    ...assemble.stories.map((s) => ({ id: s.story_id, headline: s.headline, urls: s.member_urls, p: sel.placements[s.story_id], j: judge.judged[s.story_id] })),
+    ...group.dropped.map((d) => {
+      const u = normalize.units.find((x) => x.uid === d.uid);
+      const urls = u.item_ids.map((id) => itemsById.get(id)).flatMap((i) => [i.url, i.discussion_url]).filter(Boolean).map(canon).filter(Boolean);
+      return { id: `d_${d.uid}`, headline: u.title, urls, p: { placement: 'dropped', I: null, R: null }, j: null };
+    }),
+  ].map((r) => ({ ...r, label: labelOf(r.urls) }));
+
+  const labeled = rows.filter((r) => r.label);
+  const want = labeled.filter((r) => RANK[r.label.label] >= RANK.want);
+  const cards = rows.filter((r) => CARD.has(r.p.placement));
+  const big = rows.filter((r) => r.p.placement === 'big');
+  const unlabeledShown = rows.filter((r) => !r.label && CLEARED.has(r.p.placement));
+  const misses = want.filter((r) => !CLEARED.has(r.p.placement));
+  const junk = labeled.filter((r) => CARD.has(r.p.placement) && RANK[r.label.label] <= RANK.meh);
+  const m = {
+    labeled: labeled.length, stories: rows.length, must_want: want.length,
+    big: big.length, big_no_or_meh: big.filter((r) => r.label && RANK[r.label.label] <= RANK.meh).length, big_want: big.filter((r) => r.label?.label === 'want').length,
+    must_want_cleared: want.filter((r) => CLEARED.has(r.p.placement)).length, must_want_carded: want.filter((r) => CARD.has(r.p.placement)).length,
+    cards: cards.length, cards_labeled: cards.filter((r) => r.label).length, cards_no: cards.filter((r) => r.label?.label === 'no').length,
+    unlabeled_shown: unlabeledShown.length,
+  };
+  const quiet = dayRow?.day_tag === 'quiet';
+  const l5 = quiet ? { cards_allowed: m.must_want + 1, low_cards: cards.filter((r) => r.p.placement !== 'lane' && r.p.I <= 2).length } : null;
+
+  console.log(`\n${day} (${labels[0].split}) · ${runDir}\n  judge ${judge.judge_version} · ${m.labeled} of ${m.stories} stories carry a label${dayRow?.day_tag ? ` · a ${dayRow.day_tag} day` : ''}`);
+  console.log(`  L2 Big news: ${m.big} Big, ${m.big_no_or_meh} labeled meh/no (must be 0), ${m.big_want} labeled want`);
+  console.log(`  L3 your must/want stories: ${m.must_want}; cleared ${pct(m.must_want_cleared, m.must_want)} (goal 90%), as cards ${pct(m.must_want_carded, m.must_want)} (goal 80%)`);
+  console.log(`  L4 cards: ${m.cards}, labeled no ${pct(m.cards_no, m.cards_labeled)} of the ${m.cards_labeled} labeled (goal <= 15%)`);
+  if (l5) console.log(`  L5 quiet day: ${m.cards} cards vs at most ${l5.cards_allowed}; ${l5.low_cards} cards at importance <= 2 outside the lane (must be 0)`);
+  const line = (r) => `    ${r.label.label.padEnd(4)} ${String(r.p.placement).padEnd(8)} ${r.p.I != null ? `I${r.p.I}·R${r.p.R}` : '     '}  ${short(r.headline)}`;
+  if (misses.length) {
+    console.log(`  Missed (your must/want below the bar): ${misses.length}`);
+    for (const r of misses.sort((a, b) => RANK[b.label.label] - RANK[a.label.label])) console.log(`${line(r)}\n        why: ${cause(true, r.p, r.label)}${r.j ? ` · judge: ${short(r.j.importance_reason ?? '', 110)}` : ''}${r.label.note ? ` · you: ${r.label.note}` : ''}`);
+  }
+  if (junk.length) {
+    console.log(`  Shown but you said meh/no: ${junk.length}`);
+    for (const r of junk) console.log(`${line(r)}\n        why: ${cause(false, r.p, r.label)}${r.j ? ` · judge: ${short(r.j.importance_reason ?? '', 110)}` : ''}${r.label.note ? ` · you: ${r.label.note}` : ''}`);
+  }
+  if (unlabeledShown.length) console.log(`  ${unlabeledShown.length} shown stories have no label yet (a top-up batch would cover them)`);
+  fs.appendFileSync(path.join(LABELS, 'eval-history.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), day, run: runDir.replace(/\\/g, '/'), judge_version: judge.judge_version, ...m, l5 })}\n`);
+  return m;
+}
+
+function evalGrouping(runDir) {
+  const gold = read(path.join(LABELS, 'gold-groups.json'));
+  const day = read(path.join(runDir, '01-fetch.json')).edition;
+  const g = gold[day];
+  if (!g) { console.log(`${day}: no gold set`); return null; }
+  const normalize = read(path.join(runDir, '03-normalize.json'));
+  const group = read(path.join(runDir, '04-group.json'));
+  // Gold units -> this run's units, by a shared canonical URL or item id.
+  const runOf = {};
+  for (const [gid, gu] of Object.entries(g.units)) {
+    const urls = new Set(gu.urls);
+    const items = new Set(gu.items);
+    runOf[gid] = normalize.units.filter((u) => u.keys.some((k) => k.startsWith('url:') && urls.has(k.slice(4))) || u.item_ids.some((i) => items.has(i))).map((u) => u.uid);
+  }
+  const storyOf = new Map();
+  group.stories.forEach((s, n) => s.unit_ids.forEach((uid) => storyOf.set(uid, n)));
+  const together = (a, b) => runOf[a].some((x) => runOf[b].some((y) => storyOf.get(x) != null && storyOf.get(x) === storyOf.get(y)));
+  // Gold groups (transitive), for scoring every pair the run merged.
+  const parent = Object.fromEntries(Object.keys(g.units).map((u) => [u, u]));
+  const find = (u) => (parent[u] === u ? u : (parent[u] = find(parent[u])));
+  for (const [a, b] of g.same) parent[find(a)] = find(b);
+  const goldOf = new Map(Object.entries(runOf).flatMap(([gid, uids]) => uids.map((uid) => [uid, gid])));
+  let pairs = 0;
+  let right = 0;
+  for (const s of group.stories) {
+    for (let i = 0; i < s.unit_ids.length; i++) {
+      for (let j = i + 1; j < s.unit_ids.length; j++) {
+        pairs++;
+        const a = goldOf.get(s.unit_ids[i]);
+        const b = goldOf.get(s.unit_ids[j]);
+        if (a && b && find(a) === find(b)) right++;
+      }
+    }
+  }
+  const found = g.same.filter(([a, b]) => together(a, b));
+  const violations = g.different.filter(([a, b]) => together(a, b));
+  const unmapped = Object.entries(runOf).filter(([, u]) => !u.length).map(([gid]) => gid);
+  console.log(`${day} · ${runDir}: precision ${pairs ? (right / pairs).toFixed(2) : 'n/a'} (${right}/${pairs} merged pairs right), recall ${(found.length / g.same.length).toFixed(2)} (${found.length}/${g.same.length}), must-not violations ${violations.length}${violations.length ? ` [${violations.map((p) => p.join('~')).join(' ')}]` : ''}${unmapped.length ? `; gold units not found in this run: ${unmapped.join(' ')}` : ''}`);
+  return { right, pairs, found: found.length, same: g.same.length, violations: violations.length };
+}
+
+const args = process.argv.slice(2);
+if (args[0] === 'grouping' && args.length > 1) {
+  const r = args.slice(1).map(evalGrouping).filter(Boolean);
+  if (r.length > 1) {
+    const s = (k) => r.reduce((t, x) => t + x[k], 0);
+    console.log(`overall: precision ${(s('right') / s('pairs')).toFixed(3)}, recall ${(s('found') / s('same')).toFixed(3)}, must-not violations ${s('violations')} (gate 1: >= 0.95, >= 0.85, 0)`);
+  }
+} else if (args.length) args.forEach(evalRun);
+else { console.error('usage: node tools/eval.mjs <run dir> ... | grouping <run dir> ...'); process.exitCode = 1; }
