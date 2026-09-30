@@ -6,11 +6,13 @@
 // twice) goes to the backup model, and the run is degraded; if nothing is scored at all, the
 // judge has failed (and select falls back to confirmed releases only). With labels from earlier
 // days, each chunk's USER TASTE EXAMPLES list your ratings of the stories most like its stories
-// (lib/taste.mjs, D8); --no-taste leaves them out.
+// (lib/taste.mjs, D8); --no-taste leaves them out. Then the reader step predicts your own rating of
+// every judged story (lib/reader.mjs); --no-reader skips it.
 
 import { JUDGE, LLM, PROFILE_PATH, VENDORS } from '../config.mjs';
 import { loadProfile, profileText } from '../lib/profile.mjs';
 import { anchorsText, fill, promptSchema, promptText, shortHash } from '../lib/prompts.mjs';
+import { readerPass } from '../lib/reader.mjs';
 import { similarRatings, textOfStory } from '../lib/taste.mjs';
 import { truncate } from '../lib/text.mjs';
 
@@ -178,11 +180,15 @@ export default {
     if (!failed && missing.length) flags.push({ level: 'degraded', code: 'judge_partial', text: `${missing.length} of ${sids.size} stories could not be ranked today` });
     const judged = Object.fromEntries([...results].map(([sid, r]) => [sids.get(sid).story_id, { sid, ...r, story_id: sids.get(sid).story_id }]));
     const thinking = `${LLM.thinking.judge}${backupUsed ? `/${LLM.thinking.judge_backup}` : ''}`;
+    // The reader step (D8): your predicted rating of every judged story; --no-reader skips it.
+    const reader = failed || ctx.noReader ? null : await readerPass(ctx.llm, stories.filter((s) => judged[s.story_id]), { edition: ctx.edition });
+    if (reader?.error) flags.push({ level: 'degraded', code: 'reader_failed', text: `Picked by importance today (the reader step failed: ${reader.error.slice(0, 80)})` });
     return {
       judged,
       unjudged: failed ? [] : missing.map((sid) => sids.get(sid).story_id),
-      judge_version: `j1:${backupUsed ? `${LLM.models.judge}+backup` : LLM.models.judge}:${thinking}:${[...modelVersions].sort().join('+') || 'none'}:${version}${tasteOf.size ? '+taste' : ''}`,
+      judge_version: `j1:${backupUsed ? `${LLM.models.judge}+backup` : LLM.models.judge}:${thinking}:${[...modelVersions].sort().join('+') || 'none'}:${version}${tasteOf.size ? '+taste' : ''}${reader && !reader.error ? `+reader:${reader.version}` : ''}`,
       taste: { labels: taste.pool, stories: tasteOf.size, error: taste.error },
+      reader,
       backup_used: backupUsed, judged_by_backup: byBackup, failed, error, calls, checks,
       notices: flags.map((f) => ({ source: 'judge', level: 'warn', code: f.code, text: f.text })),
       flags,

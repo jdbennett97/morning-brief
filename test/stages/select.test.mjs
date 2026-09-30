@@ -75,6 +75,33 @@ test('gate: a 3-day follow-up sequence gives Big, then Worth (update), then repe
   assert.deepEqual([day3.placement, day3.below_reason], ['below', 'repeat']);
 });
 
+test('reader step: below Big news your predicted rating places the story; its picks order the cards; --no-reader restores the bar', () => {
+  const pairs = [
+    [story('big'), jr({ importance: 5, relevance: 5 })],
+    [story('w1'), jr({ importance: 2, relevance: 5 })], // I2: below the old bar, but you'd want it
+    [story('w2'), jr({ importance: 3, relevance: 3 })],
+    [story('m1'), jr({ importance: 3, relevance: 5 })], // meh: a headline
+    [story('m2'), jr({ importance: 2, relevance: 5 })], // meh at I2: left out
+    [story('n1'), jr({ importance: 4, relevance: 5 })], // the old bar's card, but you'd say no
+    [story('x'), jr({ importance: 4, relevance: 4 })], // the reader didn't rate it: the bar decides
+  ];
+  const judged = Object.fromEntries(pairs.map(([s, j]) => [s.story_id, j]));
+  const labels = { big: 'meh', w1: 'want', w2: 'must', m1: 'meh', m2: 'meh', n1: 'no' };
+  const reader = { labels: Object.fromEntries(Object.entries(labels).map(([id, label]) => [id, { label, reason: 'r' }])), top: ['w1', 'w2'], error: null };
+  const out = select(pairs.map(([s]) => s), { judged, reader, failed: false }, { counts: { items: 10, streamsOk: 9, streamsExpected: 9 } });
+  const p = (id) => out.placements[id];
+  assert.equal(p('big').placement, 'big', 'Big news is the judge\'s call');
+  assert.deepEqual([p('w1').placement, p('w1').reader], ['worth', 'want']);
+  assert.deepEqual(out.tiers.worth, ['w2', 'w1', 'x'], 'must, then want in the reader\'s order, then unrated');
+  assert.equal(p('m1').placement, 'overflow');
+  assert.deepEqual([p('m2').placement, p('m2').below_reason], ['below', 'reader']);
+  assert.deepEqual([p('n1').placement, p('n1').below_reason], ['below', 'reader']);
+  const bar = select(pairs.map(([s]) => s), { judged, reader, failed: false }, { counts: {}, useReader: false });
+  assert.deepEqual([bar.placements.w1.placement, bar.placements.n1.placement, bar.placements.n1.reader], ['below', 'worth', undefined]);
+  const failed = select(pairs.map(([s]) => s), { judged, reader: { ...reader, error: 'HTTP 500' }, failed: false }, { counts: {} });
+  assert.equal(failed.placements.n1.placement, 'worth', 'a failed reader step falls back to the bar');
+});
+
 test('gate: a 900-point hot take stays below', () => {
   const p = placeStory(story('take', { band: 'high', score: 5 }), jr({ importance: 3, relevance: 5, source_quality: 'hot_take', event_type: 'opinion_analysis' }), []);
   assert.deepEqual([p.placement, p.below_reason], ['below', 'quality']);

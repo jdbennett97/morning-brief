@@ -16,6 +16,8 @@
 //   --now <iso>        override the clock (replay defaults to the recording time)
 //   --backup-judge     rank with the backup model only, sparing the judge model's daily quota (label batches)
 //   --no-taste         judge without your ratings of similar stories (data/labels), to compare
+//   --no-reader        skip the reader step (judge) and place by importance and relevance (select); with
+//                      --from select it replays a run's picks without the reader, for free
 //   --judge-model <id> judge with another model, with the judge's request cap: a Gemini id (gemini-3.7-flash)
 //                      or an Azure deployment (azure:gpt-6-sol; needs AZURE_OPENAI_ENDPOINT and _API_KEY in .env)
 // State is saved only by a run that didn't fail, ran fetch itself (not --from) and got as far as
@@ -55,6 +57,7 @@ const { values: opt } = parseArgs({
     now: { type: 'string' },
     'backup-judge': { type: 'boolean', default: false },
     'no-taste': { type: 'boolean', default: false },
+    'no-reader': { type: 'boolean', default: false },
     'judge-model': { type: 'string' },
   },
 });
@@ -101,6 +104,7 @@ async function main() {
     backupJudge: opt['backup-judge'],
     labels: opt['no-llm'] ? [] : loadLabels(),
     noTaste: opt['no-taste'],
+    noReader: opt['no-reader'],
   };
   console.log(`Edition ${edition} · ${replay ? `replay of ${opt.replay}` : 'live'} · window from ${ctx.since.toISOString()}${opt.from ? ` · from ${opt.from}` : ''}`);
 

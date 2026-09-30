@@ -135,6 +135,10 @@ export const PROFILE_PATH = 'interests.md'; // Strong / Some / Avoid / Tone line
 // papers, the UN AI-safety stories), below about 0.78 mostly unrelated. Refit as labels grow.
 export const TASTE = { labelsDir: 'data/labels', k: 3, minSim: 0.8, cacheDir: 'out/cache' };
 
+// Reader step (D8, lib/reader.mjs): the judge model predicts your own rating of every judged story
+// from taste.md and picks up to `top` for the cards; select places everything below Big news by it.
+export const READER = { tastePath: 'taste.md', top: 8, thinking: 'low' };
+
 // AINews extraction (§3.2 step 1): an issue is cut into parts of about partChars at its section
 // headings (issues run 20-31K characters: 2-3 parts), one call per part, at most maxEvents each.
 export const AINEWS = { maxEvents: 25, partChars: 12_000 };

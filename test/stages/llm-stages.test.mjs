@@ -153,7 +153,8 @@ const story = (id) => ({
 });
 const answer = (sids, f = {}) => ({ stories: sids.map((sid) => ({ story_id: sid, event_type: 'research', release_class: 'not_a_release', followup_status: 'not_followup', followup_kind: 'none', followup_new_info: '', source_quality: 'primary', best_member_id: 'm1', importance_reason: 'r', importance: '3', matched_interest: 'strong: AI agents', topic: 'agents', relevance_reason: 'r', relevance: '4', ...f })) });
 const sidsIn = (user) => [...user.matchAll(/^\[(S\d+)\]/gm)].map((m) => m[1]);
-const jctx = (llm) => ({ edition: '2026-09-25', now: new Date('2026-09-25T13:05:00Z'), since: new Date('2026-09-24T01:05:00Z'), llm, profile: PROFILE });
+// The reader step is off here (it has its own tests below), so request counts are the judge's.
+const jctx = (llm, extra = {}) => ({ edition: '2026-09-25', now: new Date('2026-09-25T13:05:00Z'), since: new Date('2026-09-24T01:05:00Z'), llm, profile: PROFILE, noReader: true, ...extra });
 
 test('judge: 2 parallel chunks; scores parsed to numbers; every story judged once; the profile enum is in the schema', async () => {
   const llm = fakeLlm((req) => answer(sidsIn(req.user)));
@@ -213,6 +214,19 @@ test('judge: each chunk lists your ratings of the stories most like its stories;
   assert.equal(off.embeds.length, 0);
   assert.match(off.requests[0].user, /USER TASTE EXAMPLES \(relevance only\): \(none yet\)/);
   assert.doesNotMatch(plain.judge_version, /taste/);
+});
+
+test('judge: the reader step runs after scoring, is in the output and the version; a failed one is flagged', async () => {
+  const readerAnswer = (user) => ({ stories: [...user.matchAll(/^\[(S\d{3})\]/gm)].map((m) => ({ story_id: m[1], label: 'want', reason: 'r' })), top: [] });
+  const llm = fakeLlm((req) => (req.stage === 'reader' ? readerAnswer(req.user) : answer(sidsIn(req.user))));
+  const out = await judgeStage.run(jctx(llm, { noReader: false }), { assemble: { stories: ['a', 'b'].map(story) } });
+  assert.deepEqual(llm.requests.map((r) => r.stage), ['judge', 'judge', 'reader']);
+  assert.deepEqual(Object.keys(out.reader.labels).sort(), ['a', 'b']);
+  assert.match(out.judge_version, /\+reader:[0-9a-f]{8}$/);
+  const bad = fakeLlm((req) => (req.stage === 'reader' ? { error: 'HTTP 500' } : answer(sidsIn(req.user))));
+  const b = await judgeStage.run(jctx(bad, { noReader: false }), { assemble: { stories: ['a', 'b'].map(story) } });
+  assert.equal(b.flags.at(-1).code, 'reader_failed');
+  assert.doesNotMatch(b.judge_version, /reader/);
 });
 
 test('checkJudged rejects unknown ids, duplicates and invalid scores; unknown interests become none', () => {
