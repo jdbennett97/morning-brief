@@ -117,14 +117,6 @@ export function placeStory(s, j, knownIds, { staleBefore = null } = {}) {
   const base = { I, R, rules, followup: status };
   if (['hot_take', 'promotional'].includes(j.source_quality) && I < 5) return { placement: 'below', below_reason: 'quality', ...base };
   if (I === 5) return { placement: 'big', below_reason: null, ...base };
-  // Below Big news, the reader step's prediction of your own rating places the story (D8): must and
-  // want are cards, meh a headline (if the judge rates it at least 3), no is left out.
-  if (j.reader) {
-    const withReader = { ...base, reader: j.reader };
-    if (j.reader === 'must' || j.reader === 'want') return { placement: 'worth', below_reason: null, ...withReader };
-    if (j.reader === 'meh' && I >= 3) return { placement: 'overflow', below_reason: null, ...withReader };
-    return { placement: 'below', below_reason: 'reader', ...withReader };
-  }
   if ((I >= 4 && R >= 3) || (I >= 3 && R >= 4)) return { placement: 'worth', below_reason: null, ...base };
   if (I >= 4) return { placement: 'overflow', below_reason: null, ...base };
   if (laneEligible(s, j, R)) return { placement: 'lane', below_reason: null, ...base };
@@ -136,8 +128,7 @@ export function placeStory(s, j, knownIds, { staleBefore = null } = {}) {
  * listedKeys: keys of overflow headlines listed on earlier days (not listed again). staleBefore: see placeStory.
  * Returns the tiers, placements, honesty copy, notices, flags and sanity numbers.
  */
-export function select(stories, judge, { knownIds = [], counts = {}, conf = SELECT, listedKeys = new Set(), staleBefore = null, useReader = true } = {}) {
-  const reader = useReader && judge.reader && !judge.reader.error ? judge.reader : null;
+export function select(stories, judge, { knownIds = [], counts = {}, conf = SELECT, listedKeys = new Set(), staleBefore = null } = {}) {
   const byId = new Map(stories.map((s) => [s.story_id, s]));
   const notices = [];
   const flags = [];
@@ -160,8 +151,7 @@ export function select(stories, judge, { knownIds = [], counts = {}, conf = SELE
   }
 
   for (const s of stories) {
-    const scored = judge.judged[s.story_id];
-    const j = scored && reader?.labels[s.story_id] ? { ...scored, reader: reader.labels[s.story_id].label } : scored;
+    const j = judge.judged[s.story_id];
     // A story the judge couldn't score is still listed if code alone confirms a release.
     placements[s.story_id] = !j && releaseStory(s) ? { placement: 'unranked', below_reason: null, I: null, R: null, rules: [] } : placeStory(s, j, knownIds, { staleBefore });
   }
@@ -190,10 +180,7 @@ export function select(stories, judge, { knownIds = [], counts = {}, conf = SELE
   ids('overflow').filter(listedBefore).forEach(unlist);
   const big = ids('big').sort((a, b) => P(b).R - P(a).R || ev(b) - ev(a));
   const cap = Math.max(3, conf.cardBudget - big.length);
-  // With the reader: its must before want, then its top picks in order; else importance, relevance, evidence.
-  const readerRank = (id) => ({ must: 0, want: 1 })[P(id).reader] ?? 2;
-  const topPos = (id) => { const k = reader?.top.indexOf(id) ?? -1; return k < 0 ? Infinity : k; };
-  const worthSorted = ids('worth').sort((a, b) => readerRank(a) - readerRank(b) || topPos(a) - topPos(b) || P(b).I - P(a).I || P(b).R - P(a).R || ev(b) - ev(a));
+  const worthSorted = ids('worth').sort((a, b) => P(b).I - P(a).I || P(b).R - P(a).R || ev(b) - ev(a));
   worthSorted.slice(cap).filter(listedBefore).forEach(unlist); // Worth stories past the cards would be overflow headlines
   const worth = worthSorted.filter((id) => P(id).placement === 'worth');
   const cards = [...big, ...worth.slice(0, cap)];
@@ -272,7 +259,6 @@ export default {
       counts: { items: fetch.items.length, streamsOk: health.filter((h) => h.ok).length, streamsExpected: health.length, suppressed: assemble.suppressed.length },
       listedKeys,
       staleBefore: new Date(new Date(fetch.since).getTime() - SELECT.staleModelHours * 3600e3).toISOString(),
-      useReader: !ctx.noReader,
     });
   },
 };

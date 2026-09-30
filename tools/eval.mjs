@@ -27,7 +27,6 @@ const short = (s, n = 90) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 /** Why the engine and your label disagree, from your reason chips first, then the engine's own numbers. */
 function cause(miss, p, label) {
   const r = label.reasons ?? [];
-  if (p.reader) return `the reader step (taste.md) rated it ${p.reader}`;
   if (!miss) {
     if (label.blocked) return "a link you couldn't open (outlet)";
     if (r.includes('old_news')) return 'old news (memory / stale-release rule)';
@@ -97,20 +96,11 @@ function evalRun(runDir) {
   console.log(`  L3 your must/want stories: ${m.must_want}; cleared ${pct(m.must_want_cleared, m.must_want)} (goal 90%), as cards ${pct(m.must_want_carded, m.must_want)} (goal 80%)`);
   console.log(`  L4 cards: ${m.cards}, labeled no ${pct(m.cards_no, m.cards_labeled)} of the ${m.cards_labeled} labeled (goal <= 15%)`);
   if (l5) console.log(`  L5 quiet day: ${m.cards} cards vs at most ${l5.cards_allowed}; ${l5.low_cards} cards at importance <= 2 outside the lane (must be 0)`);
-  // The reader step's predictions against your ratings: exact matches, and AUC (0.5 = chance) of
-  // ranking your must/want above your meh/no; the judge's importance + relevance for comparison.
+  // How well the judge's importance + relevance ranks your must/want above your meh/no (0.5 = chance).
   const aucOf = (xs) => { const pos = xs.filter((x) => x.y), neg = xs.filter((x) => !x.y); if (!pos.length || !neg.length) return null; let s = 0; for (const p of pos) for (const n of neg) s += p.s > n.s ? 1 : p.s === n.s ? 0.5 : 0; return Number((s / (pos.length * neg.length)).toFixed(2)); };
   const yOf = (r) => (RANK[r.label.label] >= RANK.want ? 1 : 0);
   m.judge_auc = aucOf(labeled.filter((r) => r.j).map((r) => ({ y: yOf(r), s: r.j.importance + r.j.relevance })));
-  if (judge.reader) {
-    const rated = labeled.filter((r) => judge.reader.labels?.[r.id]);
-    const pred = (r) => RANK[judge.reader.labels[r.id].label];
-    m.reader_exact = rated.filter((r) => pred(r) === RANK[r.label.label]).length;
-    m.reader_rated = rated.length;
-    m.reader_auc = aucOf(rated.map((r) => ({ y: yOf(r), s: pred(r) })));
-    console.log(judge.reader.error ? `  Reader: failed (${judge.reader.error})`
-      : `  Reader: your exact rating on ${m.reader_exact} of ${m.reader_rated}; AUC ${m.reader_auc} (your must/want above meh/no; judge I+R: ${m.judge_auc})`);
-  } else console.log(`  Judge I+R AUC ${m.judge_auc} (your must/want above meh/no; 0.5 = chance); no reader step in this run`);
+  console.log(`  Judge I+R AUC ${m.judge_auc} (your must/want above meh/no; 0.5 = chance)`);
   const line = (r) => `    ${r.label.label.padEnd(4)} ${String(r.p.overflowed ? 'overflow' : r.p.placement).padEnd(8)} ${r.p.I != null ? `I${r.p.I}·R${r.p.R}` : '     '}  ${short(r.headline)}`;
   if (misses.length) {
     console.log(`  Missed (your must/want below the bar): ${misses.length}`);

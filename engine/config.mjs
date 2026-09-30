@@ -121,23 +121,10 @@ export const LLM = {
   // Hard limits on billed (Azure) calls, checked before sending: output per call, and a run's spend
   // plus the expected cost of calls in flight. A Sol judge run is about $0.40-0.55 (200 stories).
   billed: { maxOutputTokens: 40_000, maxCostPerRunUsd: 1.0 },
-  // Embeddings for the similar-story memory (TASTE). 256 dimensions keep the cache small. The free
-  // tier allows 100 texts a minute per model (failed attempts count); llm.embed paces under 90.
-  embed: { model: 'gemini-embedding-2', dims: 256, batch: 45, perMinute: 90 },
 };
 
 export const PROFILE_PATH = 'interests.md'; // Strong / Some / Avoid / Tone lines (§5.2)
 
-// Similar-story memory (D8, lib/taste.mjs): for each story, the judge sees your ratings of the up to
-// `k` most similar labeled stories from earlier days whose similarity is at least `minSim`.
-// minSim from the 9/22 and 9/24 stories' nearest 9/25 labels (gemini-embedding-2, 256 dims):
-// >= 0.90 was the same story on another day, 0.80-0.90 the same kind (world-model papers, agent
-// papers, the UN AI-safety stories), below about 0.78 mostly unrelated. Refit as labels grow.
-export const TASTE = { labelsDir: 'data/labels', k: 3, minSim: 0.8, cacheDir: 'out/cache' };
-
-// Reader step (D8, lib/reader.mjs): the judge model predicts your own rating of every judged story
-// from taste.md and picks up to `top` for the cards; select places everything below Big news by it.
-export const READER = { tastePath: 'taste.md', top: 8, thinking: 'low' };
 
 // AINews extraction (§3.2 step 1): an issue is cut into parts of about partChars at its section
 // headings (issues run 20-31K characters: 2-3 parts), one call per part, at most maxEvents each.
