@@ -95,8 +95,9 @@ export const BOOTSTRAP_HOURS = 48;
 
 // Models (§7.4, decision D1, revised 2026-09-29: GPT-6 Luna on Azure, since the
 // Gemini free tier's Flash models answered 503 nearly all day). `judge` scores stories; `bulk`
-// extracts AINews events, groups units and writes cards; `backup` (Gemini Flash-Lite, free, another
-// provider) judges whatever the judge leaves unscored. Luna costs about $0.03 a run.
+// extracts AINews events, groups units and writes cards and list summaries; `backup` (Gemini
+// Flash-Lite, free, another provider) judges whatever the judge leaves unscored. Luna costs about
+// $0.04 a run.
 export const LLM = {
   models: { judge: 'azure:gpt-6-luna', bulk: 'azure:gpt-6-luna', backup: 'gemini-3.5-flash-lite' },
   // Always sent explicitly (Gemini thinking level, Azure reasoning effort). On the 9/25 replay
@@ -106,10 +107,11 @@ export const LLM = {
   thinking: { judge: 'low', judge_backup: 'low', bulk: 'low', group: 'high', extract: 'medium' },
   roles: { group: 'bulk' }, // which model groups
   timeoutMs: { judge: 240_000, bulk: 150_000, backup: 150_000 },
-  maxCallsPerRun: 30,
+  maxCallsPerRun: 50,
   // HTTP requests, retries included: the free tier allows gemini-3.8-flash 20 a day, and failed
-  // attempts count (8 = 2 chunks x 4 attempts). A Luna run sends about 15 (judge, extract, group, cards).
-  maxRequestsPerRun: { 'gemini-3.8-flash': 8, 'azure:gpt-6-luna': 40 },
+  // attempts count (8 = 2 chunks x 4 attempts). A Luna run sends about 30 (judge, extract, group,
+  // about 9 cards and up to 15 list summaries).
+  maxRequestsPerRun: { 'gemini-3.8-flash': 8, 'azure:gpt-6-luna': 60 },
   // Output counts thinking tokens. Measured days have 130-180 stories (the design assumed ~80):
   // about 62K without judge thinking. 120K is $0.45 at the paid judge price, the per-run cost cap.
   maxTokensPerRun: { input: 250_000, output: 120_000 },
@@ -151,10 +153,11 @@ export const JUDGE = { chunks: 2, maxMembers: 5, snippetChars: 300, budgetMs: 8 
 // Select (§3.6). staleModelHours: a model first listed this long before the window opened is
 // not new today (a 1-day buffer, since OpenRouter sometimes lists a model a day before launch).
 // inflatedShare: the share of AI stories rated 3+ above which scoring looks inflated (provisional,
-// to be fitted on the backfilled September days).
-export const SELECT = { cardBudget: 8, laneMax: 2, bigNoticeOver: 4, staleModelHours: 24, inflatedShare: 0.35 };
+// to be fitted on the backfilled September days). listMax / listMinScore: the headline list under
+// the cards (D8, decided 2026-09-30): at most 15 stories, and none below importance + relevance 6.
+export const SELECT = { cardBudget: 8, laneMax: 2, bigNoticeOver: 4, staleModelHours: 24, inflatedShare: 0.35, listMax: 15, listMinScore: 6 };
 
-// Cards (§3.7): article text read per card, and how many other member URLs to try.
+// Cards (§3.7): article text read per card or list story, and how many other member URLs to try.
 export const CARDS = { articleChars: 6000, fallbackUrls: 2 };
 
 // Outlets for a news story's link (lib/outlets.mjs). Of the outlets that covered a story, it links

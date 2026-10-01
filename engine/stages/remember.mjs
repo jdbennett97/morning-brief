@@ -1,6 +1,6 @@
 // Stage 9: story memory write-back (docs/DESIGN.md §3.9). Shown cards are remembered (60 days)
-// so tomorrow's run can suppress rehashes and judge follow-ups; overflow headlines are "listed"
-// and kept out of the overflow list for 3 days. This changes ctx.state only; run.mjs saves
+// so tomorrow's run can suppress rehashes and judge follow-ups; the headline list's stories are
+// "listed" and kept out of the list for 3 days. This changes ctx.state only; run.mjs saves
 // state only for a run that didn't fail, so a failed run can't swallow a model release.
 
 import { MEMORY } from '../config.mjs';
@@ -10,7 +10,7 @@ const DAY_MS = 864e5;
 
 export default {
   name: 'remember',
-  async run(ctx, { assemble, select, cards }) {
+  async run(ctx, { assemble, cards }) {
     const stories = new Map(assemble.stories.map((s) => [s.story_id, s]));
     const shown = (cards?.cards ?? []).map((c) => {
       const s = stories.get(c.story_id);
@@ -23,7 +23,7 @@ export default {
 
     const until = new Date(new Date(`${ctx.edition}T00:00:00Z`).getTime() + MEMORY.listedDays * DAY_MS).toISOString().slice(0, 10);
     const listed = Object.fromEntries(Object.entries(ctx.state.listed ?? {}).filter(([, r]) => r.until >= ctx.edition));
-    for (const id of select.tiers.overflow ?? []) {
+    for (const id of (cards?.list ?? []).map((x) => x.story_id)) { // what the list showed: not stories the cards stage dropped
       const s = stories.get(id);
       if (s && !listed[id]) listed[id] = { headline: s.headline, keys: s.keys.filter((k) => /^(url|arxiv|hf):/.test(k)), listed_on: ctx.edition, until };
     }

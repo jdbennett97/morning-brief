@@ -1,15 +1,16 @@
 // Stage 8: write each card from the actual article (docs/DESIGN.md §3.7), one bulk call per card,
-// one at a time (free-tier rate limits). The source text is the primary link's article, falling
-// back to up to 2 other member URLs; changelog entries and catalog listings are their own text.
+// one at a time, then the same summary for every story in the headline list (D8). The source
+// text is the primary link's article, falling back to up to 2 other member URLs; changelog
+// entries and catalog listings are their own text.
 //
 // `drop` (the text contradicts the headline or is about another event) is ignored for stories
 // the vendor itself confirmed; a dropped Big story is kept with a notice; a dropped Worth card
-// is replaced by the next Worth story. If the call fails, the judge's reason becomes the take,
-// with a notice.
+// is replaced by the next Worth story; a dropped list story is left out. If the call fails, the
+// judge's reason becomes the take and a member snippet the summary, with a notice.
 
 import { CARDS, PROFILE_PATH } from '../config.mjs';
 import { canon } from '../lib/canon.mjs';
-import { readArticle } from '../lib/extract.mjs';
+import { readArticle, readPlan } from '../lib/extract.mjs';
 import { loadProfile, profileText } from '../lib/profile.mjs';
 import { promptSchema, promptText } from '../lib/prompts.mjs';
 import { truncate } from '../lib/text.mjs';
@@ -25,7 +26,7 @@ async function sourceText(story, items, http, cache) {
   const urls = [story.primary.url, ...story.members.filter((m) => m.kind !== 'discussion' && canon(m.url) !== canon(story.primary.url)).map((m) => m.url)]
     .filter((u, i, a) => a.indexOf(u) === i).slice(0, 1 + CARDS.fallbackUrls);
   for (const url of urls) {
-    const key = canon(url) ?? url;
+    const key = readPlan(url)?.url ?? url; // one request per page read: an HF papers link and its arXiv page are one paper
     if (!cache.has(key)) cache.set(key, await readArticle(http, url, CARDS.articleChars));
     const r = cache.get(key);
     if (r.ok) return { text: r.text, url, read: true };
@@ -41,7 +42,7 @@ function cardUser(story, j, profile, src) {
     j.followup_status === 'substantive_update' ? `UPDATE to a story shown ${story.memory.shown_date}: ${j.followup_new_info}` : null,
     'MEMBERS:',
     ...story.members.slice(0, 6).map((m) => ` - ${m.domain}: "${truncate(m.title, 160)}"${m.snippet ? ` — ${truncate(m.snippet.replace(/\s+/g, ' '), 200)}` : ''}`),
-    src.text ? `SOURCE TEXT (${src.url}):\n<<<\n${src.text}\n>>>` : 'SOURCE TEXT: none could be fetched; write from the member snippets above and set supports_headline to false.',
+    src.text ? `SOURCE TEXT (${src.url}):\n<<<\n${src.text}\n>>>` : 'SOURCE TEXT: none could be fetched. Write from the member snippets above, saying only what they say and never that details are missing, and set supports_headline to false.',
   ].filter(Boolean).join('\n');
 }
 
@@ -49,28 +50,38 @@ export default {
   name: 'cards',
   llm: true,
   async run(ctx, { normalize, assemble, judge, select }) {
-    if (judge.failed) return { cards: [], notices: [], dropped: [] };
+    if (judge.failed) return { cards: [], list: [], notices: [], dropped: [] };
     const profile = ctx.profile ?? loadProfile(PROFILE_PATH);
     const stories = new Map(assemble.stories.map((s) => [s.story_id, s]));
     const itemsById = new Map(normalize.items.map((i) => [i.id, i]));
     const cache = new Map();
     const notices = [];
     const dropped = [];
+    // One story's source text and written text; `drop` only counts when the vendor didn't confirm the story.
+    const write = async (id, stage) => {
+      const s = stories.get(id);
+      const j = judge.judged[id];
+      const src = await sourceText(s, s.item_ids.map((x) => itemsById.get(x)), ctx.http, cache);
+      const res = await ctx.llm.call({ stage, role: 'bulk', system: promptText('card'), user: cardUser(s, j, profile, src), schema: promptSchema('card'), maxOutputTokens: 4096, expectOutputTokens: 2000 });
+      const card = res.ok ? res.json : null;
+      const vendorConfirmed = s.official.artifacts.some((a) => a.vendor === s.vendor && a.kind !== 'openrouter_new');
+      return {
+        s, j, src, res, card, drop: Boolean(card?.drop) && !vendorConfirmed,
+        headline: card && HEADLINE_KINDS.has(j.event_type) && card.display_headline ? card.display_headline : s.headline,
+        summary: card?.summary ?? truncate(s.members.find((m) => m.snippet)?.snippet ?? '', 300) ?? '',
+      };
+    };
     const tierOf = (id) => (select.tiers.big.includes(id) ? 'big' : select.tiers.lane.includes(id) ? 'lane' : 'worth');
     const queue = [...select.cards];
     const spare = select.tiers.overflow.filter((id) => select.placements[id].overflowed); // next Worth stories, in order
     const cards = [];
     while (queue.length) {
       const id = queue.shift();
-      const s = stories.get(id);
-      const j = judge.judged[id];
       const p = select.placements[id];
       const tier = tierOf(id);
-      const src = await sourceText(s, s.item_ids.map((x) => itemsById.get(x)), ctx.http, cache);
-      const res = await ctx.llm.call({ stage: 'cards', role: 'bulk', system: promptText('card'), user: cardUser(s, j, profile, src), schema: promptSchema('card'), maxOutputTokens: 4096, expectOutputTokens: 2000 });
+      const { s, j, src, res, card, drop, headline, summary } = await write(id, 'cards');
       if (!res.ok) notices.push({ source: 'cards', level: 'warn', code: 'card_failed', text: `Card for "${s.headline}" written from the judge's reason (${res.error})` });
-      const vendorConfirmed = s.official.artifacts.some((a) => a.vendor === s.vendor && a.kind !== 'openrouter_new');
-      if (res.ok && res.json.drop && !vendorConfirmed) {
+      if (drop) {
         if (tier === 'big') notices.push({ source: 'cards', level: 'warn', code: 'big_card_mismatch', text: `The article for "${s.headline}" didn't match its headline; shown anyway` });
         else {
           dropped.push({ story_id: id, tier, url: src.url });
@@ -81,12 +92,8 @@ export default {
           continue;
         }
       }
-      const card = res.ok ? res.json : null;
       cards.push({
-        story_id: id, tier,
-        headline: card && HEADLINE_KINDS.has(j.event_type) && card.display_headline ? card.display_headline : s.headline,
-        kind: j.event_type,
-        summary: card?.summary ?? truncate(s.members.find((m) => m.snippet)?.snippet ?? '', 300) ?? '',
+        story_id: id, tier, headline, kind: j.event_type, summary,
         why_it_matters: card?.why_it_matters ?? j.importance_reason,
         primary: { url: s.primary.url, label: s.primary.domain, type: s.primary.class },
         links: s.also,
@@ -98,6 +105,23 @@ export default {
         error: res.ok ? null : res.error,
       });
     }
-    return { cards, dropped, notices };
+    // The headline list (D8): each story gets the same summary a card would, from its article. A
+    // Worth story that moved up to replace a dropped card was written already: a card now, or dropped.
+    const written = new Set([...cards, ...dropped].map((c) => c.story_id));
+    const list = [];
+    for (const id of (select.tiers.list ?? []).filter((x) => !written.has(x))) {
+      const { s, j, src, res, card, drop, headline, summary } = await write(id, 'list');
+      if (!res.ok) notices.push({ source: 'cards', level: 'warn', code: 'list_summary_failed', text: `Summary for "${s.headline}" taken from a snippet (${res.error})` });
+      if (drop) { dropped.push({ story_id: id, tier: 'list', url: src.url }); continue; }
+      list.push({
+        story_id: id, headline, kind: j.event_type, summary,
+        primary: { url: s.primary.url, label: s.primary.domain, type: s.primary.class },
+        cleared: select.placements[id].placement !== 'below',
+        text_read: src.read, source_url: src.url,
+        supports_headline: card?.supports_headline ?? null,
+        error: res.ok ? null : res.error,
+      });
+    }
+    return { cards, list, dropped, notices };
   },
 };

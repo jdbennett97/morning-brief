@@ -80,12 +80,16 @@ function evalRun(runDir) {
   const big = rows.filter((r) => r.p.placement === 'big');
   const unlabeledShown = rows.filter((r) => !r.label && CLEARED.has(r.p.placement));
   const misses = want.filter((r) => !CLEARED.has(r.p.placement));
+  const listed = new Set(sel.tiers.list ?? sel.tiers.overflow); // the headline list under the cards (D8); runs made before it: overflow
+  const inList = (r) => listed.has(r.id);
   const junk = labeled.filter((r) => isCard(r.p) && RANK[r.label.label] <= RANK.meh);
   const m = {
     labeled: labeled.length, stories: rows.length, must_want: want.length,
     big: big.length, big_no_or_meh: big.filter((r) => r.label && RANK[r.label.label] <= RANK.meh).length, big_want: big.filter((r) => r.label?.label === 'want').length,
     must_want_cleared: want.filter((r) => CLEARED.has(r.p.placement)).length, must_want_carded: want.filter((r) => isCard(r.p)).length,
     cards: cards.length, cards_labeled: cards.filter((r) => r.label).length, cards_no: cards.filter((r) => r.label?.label === 'no').length,
+    list: listed.size, must_want_listed: want.filter(inList).length, list_meh_no: labeled.filter((r) => inList(r) && RANK[r.label.label] <= RANK.meh).length,
+    list_unlabeled: rows.filter((r) => inList(r) && !r.label).length,
     unlabeled_shown: unlabeledShown.length,
   };
   const quiet = dayRow?.day_tag === 'quiet';
@@ -95,13 +99,14 @@ function evalRun(runDir) {
   console.log(`  L2 Big news: ${m.big} Big, ${m.big_no_or_meh} labeled meh/no (must be 0), ${m.big_want} labeled want`);
   console.log(`  L3 your must/want stories: ${m.must_want}; cleared ${pct(m.must_want_cleared, m.must_want)} (goal 90%), as cards ${pct(m.must_want_carded, m.must_want)} (goal 80%)`);
   console.log(`  L4 cards: ${m.cards}, labeled no ${pct(m.cards_no, m.cards_labeled)} of the ${m.cards_labeled} labeled (goal <= 15%)`);
+  console.log(`  Shown as cards or in the headline list (${m.list}): ${pct(m.must_want_carded + m.must_want_listed, m.must_want)} of your must/want; ${m.list_meh_no} list stories labeled meh/no, ${m.list_unlabeled} unlabeled`);
   if (l5) console.log(`  L5 quiet day: ${m.cards} cards vs at most ${l5.cards_allowed}; ${l5.low_cards} cards at importance <= 2 outside the lane (must be 0)`);
   // How well the judge's importance + relevance ranks your must/want above your meh/no (0.5 = chance).
   const aucOf = (xs) => { const pos = xs.filter((x) => x.y), neg = xs.filter((x) => !x.y); if (!pos.length || !neg.length) return null; let s = 0; for (const p of pos) for (const n of neg) s += p.s > n.s ? 1 : p.s === n.s ? 0.5 : 0; return Number((s / (pos.length * neg.length)).toFixed(2)); };
   const yOf = (r) => (RANK[r.label.label] >= RANK.want ? 1 : 0);
   m.judge_auc = aucOf(labeled.filter((r) => r.j).map((r) => ({ y: yOf(r), s: r.j.importance + r.j.relevance })));
   console.log(`  Judge I+R AUC ${m.judge_auc} (your must/want above meh/no; 0.5 = chance)`);
-  const line = (r) => `    ${r.label.label.padEnd(4)} ${String(r.p.overflowed ? 'overflow' : r.p.placement).padEnd(8)} ${r.p.I != null ? `I${r.p.I}·R${r.p.R}` : '     '}  ${short(r.headline)}`;
+  const line = (r) => `    ${r.label.label.padEnd(4)} ${String(r.p.overflowed ? 'overflow' : r.p.placement === 'below' && inList(r) ? 'list' : r.p.placement).padEnd(8)} ${r.p.I != null ? `I${r.p.I}·R${r.p.R}` : '     '}  ${short(r.headline)}`;
   if (misses.length) {
     console.log(`  Missed (your must/want below the bar): ${misses.length}`);
     for (const r of misses.sort((a, b) => RANK[b.label.label] - RANK[a.label.label])) console.log(`${line(r)}\n        why: ${cause(true, r.p, r.label)}${r.j ? ` · judge: ${short(r.j.importance_reason ?? '', 110)}` : ''}${r.label.note ? ` · you: ${r.label.note}` : ''}`);

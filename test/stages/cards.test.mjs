@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
 import { articleText, readPlan } from '../../engine/lib/extract.mjs';
+import { createHttp } from '../../engine/lib/http.mjs';
 import { parseProfile } from '../../engine/lib/profile.mjs';
 import { runStatus } from '../../engine/lib/status.mjs';
 import cardsStage from '../../engine/stages/cards.mjs';
@@ -60,6 +63,58 @@ test('cards: when no article can be read the card is written from the snippets (
   const out = await cardsStage.run({ llm, http: fakeHttp({}), profile: PROFILE }, { normalize: { items: items(['a']) }, assemble, judge: { judged: { a: judged('a') } }, select });
   assert.equal(out.cards[0].text_read, false);
   assert.match(llm.requests[0].user, /SOURCE TEXT: none could be fetched/);
+});
+
+test('cards: each headline-list story gets a summary from its article; a dropped one is left out, a replacement card is not listed twice, a failed call keeps a snippet', async () => {
+  const ids = ['w1', 'w2', 'b1', 'b2', 'b3'];
+  const assemble = { stories: ids.map((id) => story(id)) };
+  const select = {
+    tiers: { big: [], worth: ['w1'], lane: [], overflow: ['w2'], list: ['w2', 'b1', 'b2', 'b3'] },
+    cards: ['w1'],
+    placements: { w1: { placement: 'worth', I: 4, R: 4 }, w2: { placement: 'worth', I: 4, R: 3, overflowed: true }, b1: { placement: 'below', I: 2, R: 5 }, b2: { placement: 'below', I: 2, R: 4 }, b3: { placement: 'below', I: 3, R: 3 } },
+  };
+  const bodies = Object.fromEntries(ids.map((id) => [id, `<html><body><article>${LONG} ${id}</article></body></html>`]));
+  const http = { get: async (url, { label }) => fakeHttp({ [label]: bodies[url.split('/').pop()] }).get(url, { label }) };
+  const llm = fakeLlm((req) => {
+    const id = /STORY: Headline (\w+)/.exec(req.user)[1];
+    if (id === 'b3') return { error: 'HTTP 503: overloaded' };
+    return { summary: `Summary ${id}.`, why_it_matters: `Matters ${id}.`, display_headline: `Plain ${id}`, supports_headline: true, drop: id === 'w1' || id === 'b2' };
+  });
+  const out = await cardsStage.run({ llm, http, profile: PROFILE }, { normalize: { items: items(ids) }, assemble, judge: { judged: Object.fromEntries(ids.map((id) => [id, judged(id)])) }, select });
+  assert.deepEqual(out.cards.map((c) => c.story_id), ['w2'], 'w2 replaced the dropped card');
+  assert.deepEqual(out.list.map((x) => x.story_id), ['b1', 'b3']);
+  assert.deepEqual(out.dropped.map((d) => [d.story_id, d.tier]), [['w1', 'worth'], ['b2', 'list']]);
+  assert.deepEqual([out.list[0].summary, out.list[0].cleared, out.list[0].text_read, out.list[0].primary.label], ['Summary b1.', false, true, 'news.com']);
+  assert.deepEqual([out.list[1].summary, out.list[1].error], ['Snippet b3.', 'HTTP 503: overloaded']);
+  assert.ok(out.notices.some((n) => n.code === 'list_summary_failed'));
+  assert.deepEqual(llm.requests.map((r) => r.stage), ['cards', 'cards', 'list', 'list', 'list']);
+});
+
+test('cards: a replacement Worth story that is dropped too is not written again for the list', async () => {
+  const ids = ['w1', 'w2'];
+  const select = {
+    tiers: { big: [], worth: ['w1'], lane: [], overflow: ['w2'], list: ['w2'] }, cards: ['w1'],
+    placements: { w1: { placement: 'worth', I: 4, R: 4 }, w2: { placement: 'worth', I: 4, R: 3, overflowed: true } },
+  };
+  const llm = fakeLlm(() => ({ summary: 'S.', why_it_matters: 'W.', display_headline: 'D', supports_headline: false, drop: true }));
+  const out = await cardsStage.run({ llm, http: fakeHttp({}), profile: PROFILE }, { normalize: { items: items(ids) }, assemble: { stories: ids.map((id) => story(id)) }, judge: { judged: Object.fromEntries(ids.map((id) => [id, judged(id)])) }, select });
+  assert.deepEqual([out.cards, out.list, out.dropped.map((d) => d.story_id), llm.requests.length], [[], [], ['w1', 'w2'], 2]);
+});
+
+test('cards: two links to one paper (HF papers and arXiv) are read once, not requested twice', async () => {
+  const s = story('p');
+  s.members = [
+    { id: 'i-p', kind: 'paper', domain: 'huggingface.co', title: 'Paper', url: 'https://huggingface.co/papers/2609.12345', snippet: 'Abstract.' },
+    { id: 'i-q', kind: 'paper', domain: 'arxiv.org', title: 'Paper', url: 'https://arxiv.org/abs/2609.12345', snippet: 'Abstract.' },
+  ];
+  s.primary = { url: 'https://huggingface.co/papers/2609.12345', class: 'paper', domain: 'huggingface.co' };
+  s.item_ids = s.members.map((m) => m.id);
+  const http = createHttp({ mode: 'replay', dir: path.join(os.tmpdir(), 'mb-cards-no-recording') }); // the real client: a repeated label throws
+  const select = { tiers: { big: [], worth: ['p'], lane: [], overflow: [], list: [] }, cards: ['p'], placements: { p: { I: 4, R: 4 } } };
+  const llm = fakeLlm(() => ({ summary: 'S.', why_it_matters: 'W.', display_headline: 'D', supports_headline: false, drop: false }));
+  const out = await cardsStage.run({ llm, http, profile: PROFILE }, { normalize: { items: s.members.map((m) => ({ id: m.id, url: m.url, snippet: m.snippet, official_kind: null })) }, assemble: { stories: [s] }, judge: { judged: { p: judged('p') } }, select });
+  assert.equal(out.cards[0].text_read, false);
+  assert.equal(http.log.length, 1);
 });
 
 // ---- run status (§7.5, gate 6) ---------------------------------------------------------------

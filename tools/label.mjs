@@ -8,8 +8,8 @@
 //   node tools/label.mjs import <labels doc>    -> data/labels/labels.jsonl and days.jsonl (the day's
 //                                                  rows are replaced, so importing again is safe)
 //
-// A batch is about 40 stories, shuffled: every story the engine shows (cards and up to 20
-// overflow headlines), 12 random ones from below the bar, and 5 units screening dropped. It
+// A batch is about 40 stories, shuffled: every story the engine shows (cards and the headline
+// list, up to 20), 12 random ones from below the bar, and 5 units screening dropped. It
 // needs a run through select (the backup judge is enough: it only picks what to show you).
 // Labels attach to the stories' member URLs, not to story ids, so they carry over when the
 // grouping or the prompts change.
@@ -66,7 +66,8 @@ function prepare(runDir) {
   const byId = new Map(assemble.stories.map((s) => [s.story_id, s]));
 
   const shown = [...sel.tiers.big, ...sel.tiers.worth, ...sel.tiers.lane, ...(sel.tiers.unranked ?? [])];
-  const overflow = sel.tiers.overflow.slice(0, OVERFLOW_MAX);
+  const listAll = sel.tiers.list ?? sel.tiers.overflow; // the headline list (D8); runs made before it: overflow
+  const overflow = listAll.slice(0, OVERFLOW_MAX);
   const taken = new Set([...shown, ...overflow]);
   const below = seededShuffle(assemble.stories.map((s) => s.story_id).filter((id) => !taken.has(id)), `${day}:below`).slice(0, BELOW_SAMPLE);
   const itemsById = new Map(normalize.items.map((i) => [i.id, i]));
@@ -89,7 +90,7 @@ function prepare(runDir) {
   for (const u of dropped) engine[`d_${u.uid}`] = { stratum: 'dropped', placement: 'dropped', reason: group.dropped.find((d) => d.uid === u.uid)?.reason ?? null };
 
   const meta = { day, split: splitOf(day), prepared_at: new Date().toISOString(), source_run: runDir.replace(/\\/g, '/'), judge_version: judge.judge_version, count: stories.length,
-    counts: { card: shown.length, overflow: overflow.length, overflow_total: sel.tiers.overflow.length, below: below.length, dropped: dropped.length, stories_in_run: assemble.stories.length } };
+    counts: { card: shown.length, overflow: overflow.length, overflow_total: listAll.length, below: below.length, dropped: dropped.length, stories_in_run: assemble.stories.length } };
   fs.mkdirSync(path.join(LABELS, 'batches'), { recursive: true });
   fs.writeFileSync(path.join(LABELS, 'batches', `${day}.json`), `${JSON.stringify({ ...meta, stories, engine }, null, 1)}\n`);
   // The page's documents: the blind stories, the engine's snapshot (read only after you finish the day), an empty labels doc.
@@ -100,7 +101,7 @@ function prepare(runDir) {
   fs.writeFileSync(path.join(docs, 'labels.json'), JSON.stringify({ day, labels: {}, day_tag: null, top3: [], done_at: null }));
   fs.writeFileSync(path.join(docs, 'index-entry.json'), JSON.stringify({ days: { [day]: { split: meta.split, count: meta.count, prepared_at: meta.prepared_at } } }));
   const kb = (f) => (fs.statSync(path.join(docs, f)).size / 1024).toFixed(0);
-  console.log(`${day} (${meta.split}): ${stories.length} stories (${shown.length} cards, ${overflow.length} of ${sel.tiers.overflow.length} overflow, ${below.length} below the bar, ${dropped.length} dropped)`);
+  console.log(`${day} (${meta.split}): ${stories.length} stories (${shown.length} cards, ${overflow.length} of ${listAll.length} in the headline list, ${below.length} below the bar, ${dropped.length} dropped)`);
   console.log(`  data/labels/batches/${day}.json; page documents in ${docs} (day ${kb('day.json')} KB, engine ${kb('engine.json')} KB)`);
 }
 

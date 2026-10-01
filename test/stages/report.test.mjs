@@ -4,7 +4,7 @@ import { makeItem } from '../../engine/lib/item.mjs';
 import { memoryIndex } from '../../engine/lib/memory.mjs';
 import { assembleStory } from '../../engine/stages/assemble.mjs';
 import { normalize } from '../../engine/stages/normalize.mjs';
-import { renderReport } from '../../engine/stages/report.mjs';
+import { buildEdition, renderReport } from '../../engine/stages/report.mjs';
 import { select } from '../../engine/stages/select.mjs';
 
 test('report (LLM stages, no cards written): the picked stories are shown as headlines, and a flag is not repeated as a notice', () => {
@@ -46,4 +46,18 @@ test('report (no LLM): status, streams, a failing source, a stale feed notice, t
   assert.match(html, /3 items fetched → 3 after the paper cut → 2 units/);
   assert.match(html, /<td>openai<\/td><td>openrouter<\/td><td>OpenAI: GPT-6 Sol<\/td><td>gpt-6<\/td>/);
   assert.match(html, /<td>u1<\/td><td>community\+coverage<\/td><td>hn, techmeme<\/td><td>2<\/td>/);
+});
+
+test('edition: the headline list carries each story\'s summary; "didn\'t make the cut" skips stories listed today or on an earlier day', () => {
+  const st = (id) => ({ story_id: id, headline: `H ${id}`, primary: { url: `https://a.com/${id}` } });
+  const j = (id) => ({ importance_reason: `r ${id}`, event_type: 'research', matched_interest: 'strong: x' });
+  const sel = {
+    placements: { l: { placement: 'below', below_reason: 'bar', I: 2, R: 5 }, c: { placement: 'below', below_reason: 'bar', I: 2, R: 3 }, y: { placement: 'below', below_reason: 'listed_before', I: 2, R: 5 } },
+    tiers: { overflow: [], list: ['l'], unranked: [] }, counts: { cleared: 0, big: 0 }, summary_line: 'S', banner: null, day_type: 'quiet',
+  };
+  const primary = { url: 'https://a.com/l', label: 'a.com', type: 'reporting' };
+  const list = [{ story_id: 'l', headline: 'H l', kind: 'research', summary: 'What happened. Why it is interesting.', primary, cleared: false, text_read: true, source_url: 'https://a.com/l', supports_headline: true, error: null }];
+  const e = buildEdition({ edition: '2026-09-25' }, { assemble: { stories: [st('l'), st('c'), st('y')] }, select: sel, judge: { judged: { l: j('l'), c: j('c'), y: j('y') } }, cards: { cards: [], list } }, { status: 'ok', reasons: [] });
+  assert.deepEqual(e.list, [{ id: 'l', headline: 'H l', kind: 'research', summary: 'What happened. Why it is interesting.', primary, cleared: false, reason: 'I2·R5 · r l', text_read: true }]);
+  assert.deepEqual(e.below_cut.map((x) => x.id), ['c']);
 });

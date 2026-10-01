@@ -218,6 +218,31 @@ test('overflow headlines listed on an earlier day are left out before the counts
   assert.deepEqual([out.counts.cleared, out.counts.overflow, out.day_type, out.banner], [4, 0, 'normal', null]);
 });
 
+test('headline list: overflow first, then the best stories below the bar by I+R down to 6; repeats, hot takes, non-AI and listed stories stay out', () => {
+  const pairs = [
+    ...Array.from({ length: 4 }, (_, i) => [story(`w${i}`, { score: 10 - i }), jr({ importance: 4, relevance: 4 })]), // 3 cards, w3 overflows
+    [story('off'), jr({ importance: 4, relevance: 2, matched_interest: 'none' })], // important, off-profile: overflow
+    [story('b3'), jr({ importance: 2, relevance: 4 })],
+    [story('b1'), jr({ importance: 2, relevance: 5 })],
+    [story('b2'), jr({ importance: 3, relevance: 3 })], // I+R 6 like b3; higher importance first
+    [story('low'), jr({ importance: 2, relevance: 3 })], // 5: under the floor
+    [story('rep', { memory: 'followup_candidate' }), jr({ importance: 4, relevance: 5, followup_status: 'repeat' })],
+    [story('take'), jr({ importance: 3, relevance: 5, source_quality: 'hot_take' })],
+    [story('nonai'), jr({ importance: 2, relevance: 5, event_type: 'not_ai' })],
+    [story('old', { keys: ['url:https://old.com/x'] }), jr({ importance: 2, relevance: 5 })],
+  ];
+  const conf = { ...SELECT, cardBudget: 3 };
+  const out = run(pairs, { conf, listedKeys: new Set(['url:https://old.com/x']) });
+  assert.deepEqual(out.cards, ['w0', 'w1', 'w2']);
+  assert.deepEqual(out.tiers.list, ['w3', 'off', 'b1', 'b2', 'b3']);
+  assert.equal(out.counts.list, 5);
+  assert.equal(out.placements.old.below_reason, 'listed_before', 'an earlier day\'s list story is marked, so "didn\'t make the cut" skips it too');
+  assert.equal(out.banner, 'Busy day: 5 stories cleared the bar. Showing the top 3; 2 more are listed below.');
+  const short = run(pairs, { conf: { ...conf, listMax: 1 } });
+  assert.deepEqual(short.tiers.list, ['w3']);
+  assert.match(short.banner, /Showing the top 3; 1 more/, 'counts only the cleared stories the list shows');
+});
+
 test('busy means more Worth stories than card slots: an off-profile I4 in the overflow list alone is not a busy day', () => {
   const out = run([[story('b'), release()], [story('w1'), jr({ importance: 4, relevance: 4 })], [story('w2'), jr({ importance: 4, relevance: 4 })], [story('off'), jr({ importance: 4, relevance: 2, matched_interest: 'none' })]], { conf: { ...SELECT, cardBudget: 3 } });
   assert.deepEqual([out.counts.cleared, out.tiers.overflow, out.day_type, out.banner], [4, ['off'], 'normal', null]);

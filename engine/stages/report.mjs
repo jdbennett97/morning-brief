@@ -2,7 +2,7 @@
 // notices, the funnel, the tiers, a below-bar table with I·R and reasons, the release monitor,
 // source health, and per-call LLM tokens and latency (every call recorded in the run folder,
 // including earlier --from runs). Once cards are written it also writes edition.json, the
-// digest v2 shape the site and email render from M1 (§6.6).
+// digest v2 shape the site and email render from M1 (§6.6), with the headline list (D8).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,8 +20,9 @@ export function buildEdition(ctx, o, status) {
   const judged = o.judge?.judged ?? {};
   const cards = o.cards?.cards ?? [];
   const reason = (id) => { const p = sel.placements[id]; const j = judged[id]; return p?.I != null ? `I${p.I}·R${p.R} · ${j?.importance_reason ?? ''}` : ''; };
+  const listed = new Set(sel.tiers.list ?? []);
   const belowCut = Object.entries(sel.placements)
-    .filter(([id, p]) => p.placement === 'below' && judged[id] && !['quality', 'repeat'].includes(p.below_reason) && judged[id].event_type !== 'not_ai' && !String(judged[id].matched_interest).startsWith('avoid:'))
+    .filter(([id, p]) => p.placement === 'below' && !listed.has(id) && judged[id] && !['quality', 'repeat', 'listed_before'].includes(p.below_reason) && judged[id].event_type !== 'not_ai' && !String(judged[id].matched_interest).startsWith('avoid:'))
     .sort(([, a], [, b]) => (b.I + b.R) - (a.I + a.R)).slice(0, 5)
     .map(([id]) => ({ id, headline: stories.get(id).headline, url: stories.get(id).primary.url, reason: reason(id) }));
   return {
@@ -30,7 +31,7 @@ export function buildEdition(ctx, o, status) {
     banner: sel.banner,
     notices: status.reasons.map((r) => r.text),
     tiers: ['big', 'worth', 'lane'].map((t) => ({ id: t, title: TIER_TITLES[t], stories: cards.filter((c) => c.tier === t) })),
-    overflow: sel.tiers.overflow.map((id) => ({ id, headline: stories.get(id).headline, url: stories.get(id).primary.url, reason: reason(id) })),
+    list: (o.cards?.list ?? []).map((x) => ({ id: x.story_id, headline: x.headline, kind: x.kind, summary: x.summary, primary: x.primary, cleared: x.cleared, reason: reason(x.story_id), text_read: x.text_read })),
     unranked: (sel.tiers.unranked ?? []).map((id) => ({ id, headline: stories.get(id).headline, url: stories.get(id).primary.url })),
     below_cut: belowCut,
   };
@@ -41,6 +42,12 @@ function cardHtml(c) {
 <div class="meta">${esc(c.kind)} · I${c.scores.importance}·R${c.scores.relevance}${c.signals_label ? ` · ${esc(c.signals_label)}` : ''}${c.text_read ? '' : ' · <b>not read</b>'}${c.error ? ` · <b>card failed: ${esc(c.error)}</b>` : ''}</div>
 <p>${esc(c.summary)}</p><p class="why">${esc(c.why_it_matters)}</p>
 <div class="links">${c.links.map((l) => link(l.url, l.label)).join(' · ')}</div></div>`;
+}
+
+function listHtml(x, p) {
+  return `<div class="li"><div class="h">${link(x.primary.url, x.headline)}</div>
+<div class="meta">${esc(x.kind)} · I${p.I}·R${p.R} · ${x.cleared ? 'cleared the bar' : 'below the bar'} · ${esc(x.primary.label)}${x.text_read ? '' : ' · <b>not read</b>'}${x.error ? ` · <b>summary failed: ${esc(x.error)}</b>` : ''}</div>
+<p>${esc(x.summary)}</p></div>`;
 }
 
 /** Every LLM call recorded in the run folder (earlier --from runs too), else this run's log. */
@@ -72,7 +79,7 @@ export function renderReport(ctx, o, status) {
   fn.push(`${n.stats.items_after_cut} after the paper cut`, `${n.stats.units} units`);
   if (o.group) fn.push(`${o.group.stats.stories} stories (dropped ${o.group.stats.dropped_not_ai ?? 0} not AI, ${o.group.stats.dropped_promo ?? 0} promo; keep rate ${o.group.stats.keep_rate}, the model's own ${o.group.stats.llm_keep_rate ?? '?'})`);
   if (o.assemble) fn.push(`${o.assemble.stats.suppressed_rehash} rehashes suppressed, ${o.assemble.stats.followup_candidates} follow-up candidates`);
-  if (o.select) fn.push(`${o.select.counts.judged} judged`, `${o.select.counts.cleared} cleared`, `${o.select.counts.cards} cards + ${o.select.counts.lane} lane, ${o.select.counts.overflow} overflow`);
+  if (o.select) fn.push(`${o.select.counts.judged} judged`, `${o.select.counts.cleared} cleared`, `${o.select.counts.cards} cards + ${o.select.counts.lane} lane, ${o.select.counts.overflow} overflow`, `${o.select.counts.list ?? 0} in the headline list`);
   H.push('<h2>Funnel</h2>', `<p>${fn.map(esc).join(' → ')}</p>`);
 
   if (o.select && o.assemble) {
@@ -90,9 +97,13 @@ export function renderReport(ctx, o, status) {
       }
     }
     if (o.select.tiers.unranked?.length) H.push('<h2>Confirmed releases (unranked)</h2>', table(['Story', 'I·R', 'Placement', 'Band', 'Labels', 'Reason', 'Rules'], o.select.tiers.unranked.map(row)));
-    H.push(`<h2>Overflow (${o.select.tiers.overflow.length})</h2>`, table(['Story', 'I·R', 'Placement', 'Band', 'Labels', 'Reason', 'Rules'], o.select.tiers.overflow.map(row)));
+    const listIds = o.select.tiers.list ?? [];
+    if (o.cards) H.push(`<h2>Headline list (${(o.cards.list ?? []).length})</h2>`, (o.cards.list ?? []).map((x) => listHtml(x, o.select.placements[x.story_id])).join('') || '<p>None.</p>');
+    else H.push(`<h2>Headline list (${listIds.length}, no summaries written)</h2>`, listIds.length ? table(['Story', 'I·R', 'Placement', 'Band', 'Labels', 'Reason', 'Rules'], listIds.map(row)) : '<p>None.</p>');
+    const unlisted = o.select.tiers.overflow.filter((id) => !listIds.includes(id));
+    if (unlisted.length) H.push(`<h2>Cleared the bar, past the list's cap (${unlisted.length})</h2>`, table(['Story', 'I·R', 'Placement', 'Band', 'Labels', 'Reason', 'Rules'], unlisted.map(row)));
     const below = Object.entries(o.select.placements).filter(([, p]) => !['big', 'worth', 'lane', 'overflow', 'unranked'].includes(p.placement) || p.below_reason)
-      .filter(([id]) => !o.select.tiers.overflow.includes(id)).sort(([, a], [, b]) => ((b.I ?? 0) + (b.R ?? 0)) - ((a.I ?? 0) + (a.R ?? 0))).map(([id]) => id);
+      .filter(([id]) => !o.select.tiers.overflow.includes(id) && !listIds.includes(id)).sort(([, a], [, b]) => ((b.I ?? 0) + (b.R ?? 0)) - ((a.I ?? 0) + (a.R ?? 0))).map(([id]) => id);
     H.push(`<h2>Below the bar (${below.length})</h2>`, table(['Story', 'I·R', 'Placement', 'Band', 'Labels', 'Reason', 'Rules'], below.map(row)));
     if (o.assemble.suppressed.length) H.push(`<h2>Suppressed rehashes (${o.assemble.suppressed.length})</h2>`, table(['Story', 'Matches', 'How'], o.assemble.suppressed.map((s) => [esc(s.headline), esc(s.matched), esc(s.how)])));
     H.push('<h2>Release monitor</h2>', o.select.release_monitor.length ? table(['Vendor', 'Story', 'Refs', 'Placement', 'Version bump'], o.select.release_monitor.map((r) => [esc(r.vendor), esc(r.headline), esc(r.refs.join(', ')), esc(r.placement), r.version_bump ? 'yes' : ''])) : '<p>No top-lab release artifacts today.</p>');
@@ -129,7 +140,7 @@ export function renderReport(ctx, o, status) {
 @media (prefers-color-scheme: dark){:root{--bg:#161616;--fg:#e8e8e8;--mute:#9a9a9a;--line:#333;--card:#202020;--accent:#8ab4f8}}
 body{background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif;max-width:1100px;margin:0 auto;padding:16px}
 a{color:var(--accent)}table{border-collapse:collapse;width:100%;margin:6px 0 14px;font-size:13px}th,td{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
-.card{background:var(--card);border-radius:8px;padding:10px 12px;margin:8px 0}.card .h{font-weight:600;font-size:15px}.meta,.links{color:var(--mute);font-size:12px}.why{font-style:italic}
+.card{background:var(--card);border-radius:8px;padding:10px 12px;margin:8px 0}.card .h,.li .h{font-weight:600;font-size:15px}.li{border-bottom:1px solid var(--line);padding:6px 0}.li p{margin:4px 0}.meta,.links{color:var(--mute);font-size:12px}.why{font-style:italic}
 .pill{background:var(--accent);color:var(--bg);border-radius:9px;padding:0 6px;font-size:11px}.banner{font-weight:600}.st-failed{color:#c5221f}.st-degraded{color:#b06000}</style></head>
 <body>${H.join('\n')}</body></html>`;
 }
@@ -150,6 +161,7 @@ export default {
       console.log(`  ${outputs.select.summary_line}`);
       if (outputs.select.banner) console.log(`  ${outputs.select.banner}`);
       for (const c of outputs.cards?.cards ?? []) console.log(`   [${c.tier}] I${c.scores.importance}·R${c.scores.relevance} ${c.headline}`);
+      if (outputs.cards?.list?.length) console.log(`   + ${outputs.cards.list.length} stories in the headline list`);
     }
     console.log(`  status: ${status.status}${status.reasons.length ? ` (${status.reasons.map((r) => r.text).join('; ')})` : ''}`);
     const llm = ctx.llm?.log ?? [];

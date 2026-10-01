@@ -125,7 +125,7 @@ export function placeStory(s, j, knownIds, { staleBefore = null } = {}) {
 
 /**
  * stories: assembled stories; judge: the judge stage output; counts: { items, streamsOk, streamsExpected, suppressed }.
- * listedKeys: keys of overflow headlines listed on earlier days (not listed again). staleBefore: see placeStory.
+ * listedKeys: keys of list headlines listed on earlier days (not listed again). staleBefore: see placeStory.
  * Returns the tiers, placements, honesty copy, notices, flags and sanity numbers.
  */
 export function select(stories, judge, { knownIds = [], counts = {}, conf = SELECT, listedKeys = new Set(), staleBefore = null } = {}) {
@@ -141,8 +141,8 @@ export function select(stories, judge, { knownIds = [], counts = {}, conf = SELE
     const first = String(judge.error ?? 'no scores').split('; ')[0];
     const short = first.length > 80 ? `${first.slice(0, 80).replace(/\s+\S*$/, '')}…` : first;
     return {
-      placements, tiers: { big: [], worth: [], lane: [], overflow: [], unranked }, cards: [],
-      counts: { stories: stories.length, judged: 0, cleared: 0, big: 0, cards: 0, lane: 0, overflow: 0 },
+      placements, tiers: { big: [], worth: [], lane: [], overflow: [], list: [], unranked }, cards: [],
+      counts: { stories: stories.length, judged: 0, cleared: 0, big: 0, cards: 0, lane: 0, overflow: 0, list: 0 },
       day_type: 'failed',
       summary_line: `Scanned ${counts.items ?? 0} items from ${counts.streamsOk ?? 0} of ${counts.streamsExpected ?? 0} streams · ${stories.length} stories · ranking failed`,
       banner: unranked.length ? `Ranking failed today (${short}). Confirmed model releases are listed below, unranked.` : `Ranking failed today (${short}). Nothing is shown rather than unranked headlines.`,
@@ -190,6 +190,20 @@ export function select(stories, judge, { knownIds = [], counts = {}, conf = SELE
   const overflow = [...worth.slice(cap), ...ids('overflow')];
   for (const id of worth.slice(cap)) placements[id] = { ...P(id), overflowed: true };
   const cleared = big.length + worth.length + lane.length + ids('overflow').length;
+  // The headline list under the cards (D8): the stories that cleared the bar without a card, then
+  // the best of the rest by importance + relevance down to listMinScore, listMax in all. Repeats,
+  // hot takes, promotions, non-AI and avoided topics, and stories listed on an earlier day stay out.
+  const listable = (id) => {
+    const p = P(id);
+    const j = judge.judged[id];
+    return p.placement === 'below' && ['bar', 'lane_full'].includes(p.below_reason) && j.event_type !== 'not_ai'
+      && !String(j.matched_interest).startsWith('avoid:') && p.I + p.R >= conf.listMinScore;
+  };
+  const candidates = stories.map((s) => s.story_id).filter(listable);
+  candidates.filter(listedBefore).forEach(unlist); // so "didn't make the cut" doesn't show them again either
+  const more = candidates.filter((id) => !listedBefore(id)).sort((a, b) => (P(b).I + P(b).R) - (P(a).I + P(a).R) || P(b).I - P(a).I || ev(b) - ev(a));
+  const list = [...overflow, ...more].slice(0, conf.listMax);
+  const listedCleared = list.filter((id) => P(id).placement !== 'below').length;
   const unranked = ids('unranked');
 
   // Sanity (§7.5): output that is well-formed but wrong.
@@ -233,15 +247,15 @@ export function select(stories, judge, { knownIds = [], counts = {}, conf = SELE
       .sort((a, b) => (b.p.I + b.p.R) - (a.p.I + a.p.R))[0];
     banner = closest ? `Nothing cleared the bar today. Closest call: "${closest.s.headline}" (I${closest.p.I}·R${closest.p.R}: ${closest.j.importance_reason}).` : 'Nothing cleared the bar today.';
   } else if (dayType === 'quiet') banner = `Quiet day: ${cleared} of ${nStories} stories cleared the bar.`;
-  else if (dayType === 'busy') banner = `Busy day: ${cleared} stories cleared the bar. Showing the top ${cards.length + lane.length}; ${overflow.length} more are listed below.`;
+  else if (dayType === 'busy') banner = `Busy day: ${cleared} stories cleared the bar. Showing the top ${cards.length + lane.length}; ${listedCleared} more are listed below.`;
   for (const f of flags) notices.push({ source: 'select', level: 'warn', code: f.code, text: f.text });
 
   const ruleIds = (r) => Object.entries(placements).filter(([, p]) => p.rules?.includes(r)).map(([id]) => id);
   return {
     placements,
-    tiers: { big, worth: worth.slice(0, cap), lane, overflow, unranked },
+    tiers: { big, worth: worth.slice(0, cap), lane, overflow, list, unranked },
     cards: [...cards, ...lane],
-    counts: { stories: nStories, suppressed: counts.suppressed ?? 0, judged: judgedList.length, cleared, big: big.length, cards: cards.length, lane: lane.length, overflow: overflow.length },
+    counts: { stories: nStories, suppressed: counts.suppressed ?? 0, judged: judgedList.length, cleared, big: big.length, cards: cards.length, lane: lane.length, overflow: overflow.length, list: list.length },
     day_type: dayType, summary_line: summary, banner, notices, flags,
     rules: { guard_fired: ruleIds('guard_fired'), floors: [...ruleIds('release_rule'), ...ruleIds('open_weights_rule')], bumps: ruleIds('bump'), stale: ruleIds('stale_release') },
     release_monitor: releaseMonitor,
