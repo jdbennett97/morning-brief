@@ -21,11 +21,12 @@ const HEADLINE_KINDS = new Set(['research', 'tool_or_repo', 'benchmark_eval']); 
 /** The source text for one story: { text, url, read } (read: fetched from the web). */
 async function sourceText(story, items, http, cache) {
   const byUrl = new Map(items.map((i) => [canon(i.url), i]));
-  const primary = byUrl.get(canon(story.primary.url));
-  if (primary && SELF_TEXT.has(primary.official_kind) && (primary.snippet ?? '').length >= 80) return { text: primary.snippet, url: primary.url, read: true };
   const urls = [story.primary.url, ...story.members.filter((m) => m.kind !== 'discussion' && canon(m.url) !== canon(story.primary.url)).map((m) => m.url)]
     .filter((u, i, a) => a.indexOf(u) === i).slice(0, 1 + CARDS.fallbackUrls);
   for (const url of urls) {
+    // A changelog entry or catalog listing is its own text: its page holds every other entry too.
+    const own = byUrl.get(canon(url));
+    if (own && SELF_TEXT.has(own.official_kind) && (own.snippet ?? '').length >= 80) return { text: own.snippet, url, read: true };
     const key = readPlan(url)?.url ?? url; // one request per page read: an HF papers link and its arXiv page are one paper
     if (!cache.has(key)) cache.set(key, await readArticle(http, url, CARDS.articleChars));
     const r = cache.get(key);

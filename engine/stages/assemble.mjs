@@ -50,8 +50,9 @@ export function artifactOf(item) {
   return art;
 }
 
-// Primary link order (§6.2): lab post or changelog, then paper, then model card or repo; a URL
-// on the vendor's own domain; reporting, by the outlet you can read best (config OUTLETS), then
+// Primary link order (§6.2): lab post or changelog (after reporting you can open, see
+// assembleStory), then paper, then model card or repo; a URL on the vendor's own domain;
+// reporting, by the outlet you can read best (config OUTLETS), then
 // the Techmeme headline link (homepage before River-only), then the most-engaged; a discussion
 // link; the OpenRouter page only if nothing else exists.
 function primaryRank(item) {
@@ -137,7 +138,12 @@ export function assembleStory(g, ctx) {
   // the merge is wrong (9/25: "Opus 5.5 is good at explainer videos" in the launch), the card still
   // points at the launch.
   const communityOnly = new Set(units.length > 1 ? units.filter((u) => u.families.every((f) => f === 'community')).flatMap((u) => u.item_ids) : []);
-  const rank = (it) => primaryRank(it) + (communityOnly.has(it.id) && primaryRank(it) >= 5 ? 4 : 0);
+  // A changelog entry is one line on a docs page: when an article from an outlet you can open
+  // (yours or an established one) covers the story, the article is the link and the entry stays
+  // among the extra links. You rated GPT-6 Sol/Luna's changelog link (9/22) "just a docs page".
+  const isCoverage = (it) => !communityOnly.has(it.id) && primaryRank(it) >= 5 && primaryRank(it) < 9 && ['yours', 'known'].includes(outletTier(it.domain));
+  const covered = items.some(isCoverage);
+  const rank = (it) => primaryRank(it) + (communityOnly.has(it.id) && primaryRank(it) >= 5 ? 4 : 0) + (covered && it.official_kind === 'changelog' ? 8 : 0);
   const primaryItem = [...items].sort((a, b) => rank(a) - rank(b) || (b.engagement.points ?? 0) - (a.engagement.points ?? 0))[0];
   const outlet = betterOutlet(primaryItem, items);
   const artifacts = items.map(artifactOf).filter(Boolean);

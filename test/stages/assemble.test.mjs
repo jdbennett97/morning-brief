@@ -99,3 +99,16 @@ test('reporting on an outlet you can read beats a paywalled Techmeme headline; o
   assert.equal(lab.primary.domain, 'anthropic.com');
   assert.equal(lab.primary.class, 'lab');
 });
+
+test('a changelog entry is the link only until an article you can open covers the story; then it is an extra link', () => {
+  const entry = () => item({ source: 'labwatch', family: 'official', official_kind: 'changelog', vendor: 'openai', title: 'Released GPT-6 Sol (gpt-6-sol)', url: 'https://developers.openai.com/api/docs/changelog', extra: { shared_page: true } });
+  const report = (url) => item({ source: 'techmeme', family: 'coverage', title: 'OpenAI releases GPT-6 Sol', url, engagement: { outlets: 12 } });
+  const covered = storyOf([entry(), report('https://www.theverge.com/ai/1/openai-gpt-6-sol')]);
+  assert.deepEqual([covered.primary.domain, covered.primary.class], ['theverge.com', 'reporting']);
+  assert.ok(covered.also.some((l) => l.url === 'https://developers.openai.com/api/docs/changelog' && l.type === 'official'));
+  for (const url of ['https://www.theinformation.com/articles/gpt-6-sol', 'https://smallblog.example/gpt-6-sol']) {
+    assert.equal(storyOf([entry(), report(url)]).primary.class, 'changelog', `${url}: a paywall or an unknown site doesn't replace the entry`);
+  }
+  const post = item({ source: 'labwatch', family: 'official', official_kind: 'lab_post', vendor: 'openai', title: 'Introducing GPT-6 Sol', url: 'https://openai.com/index/gpt-6-sol' });
+  assert.equal(storyOf([post, report('https://www.theverge.com/ai/2/openai-gpt-6-sol')]).primary.class, 'lab', "a lab's own post stays the link");
+});

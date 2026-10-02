@@ -101,6 +101,21 @@ test('cards: a replacement Worth story that is dropped too is not written again 
   assert.deepEqual([out.cards, out.list, out.dropped.map((d) => d.story_id), llm.requests.length], [[], [], ['w1', 'w2'], 2]);
 });
 
+test('cards: when the article can\'t be read, a changelog member\'s own entry is the text, not its whole page', async () => {
+  const s = story('c');
+  const entry = 'Released GPT-6 Sol (gpt-6-sol) and GPT-6 Luna (gpt-6-luna), with a 1M-token context window and new reasoning settings.';
+  s.members.push({ id: 'i-cl', kind: 'primary', domain: 'developers.openai.com', title: 'Released GPT-6 Sol', url: 'https://developers.openai.com/api/docs/changelog', snippet: entry });
+  s.item_ids = ['i-c', 'i-cl'];
+  const its = [...items(['c']), { id: 'i-cl', url: 'https://developers.openai.com/api/docs/changelog', snippet: entry, official_kind: 'changelog' }];
+  const http = fakeHttp({}); // the article isn't readable
+  const select = { tiers: { big: [], worth: ['c'], lane: [], overflow: [], list: [] }, cards: ['c'], placements: { c: { I: 4, R: 4 } } };
+  const llm = fakeLlm(() => ({ summary: 'S.', why_it_matters: 'W.', display_headline: 'D', supports_headline: true, drop: false }));
+  const out = await cardsStage.run({ llm, http, profile: PROFILE }, { normalize: { items: its }, assemble: { stories: [s] }, judge: { judged: { c: judged('c') } }, select });
+  assert.equal(out.cards[0].source_url, 'https://developers.openai.com/api/docs/changelog');
+  assert.ok(llm.requests[0].user.includes(entry));
+  assert.deepEqual(http.log.map((r) => r.url), ['https://news.com/c'], 'the changelog page is not fetched');
+});
+
 test('cards: two links to one paper (HF papers and arXiv) are read once, not requested twice', async () => {
   const s = story('p');
   s.members = [
