@@ -54,7 +54,7 @@ function listHtml(x, p) {
 function llmCalls(ctx) {
   const dir = ctx.outDir && path.join(ctx.outDir, 'llm');
   if (!dir || !fs.existsSync(dir)) return ctx.llm?.log ?? [];
-  return fs.readdirSync(dir).filter((f) => /^d+-.*.json$/.test(f)).sort().flatMap((f) => {
+  return fs.readdirSync(dir).filter((f) => /^\d+-.*\.json$/.test(f)).sort().flatMap((f) => {
     try { return [{ file: f, ...JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).entry }]; } catch { return []; }
   });
 }
@@ -133,7 +133,7 @@ export function renderReport(ctx, o, status) {
     const tries = (c) => (c.tries ?? []).filter((t) => t.error).map((t) => `${t.status ?? 'net'} ${t.error}`.slice(0, 60)).join('; ');
     H.push(`<h2>LLM calls (${calls.length})</h2>`, table(['Record', 'Stage', 'Model', 's', 'In', 'Out', 'Thinking', 'Attempts', 'Finish', 'Paid-tier $', 'Error', 'Failed attempts'],
       calls.map((c) => [esc(c.file ?? ''), esc(c.stage), esc(c.model), (c.ms / 1000).toFixed(1), String(c.input_tokens), String(c.output_tokens), String(c.thinking_tokens), String(c.attempts), esc(c.finish), c.paid_cost_usd != null ? c.paid_cost_usd.toFixed(4) : '', esc(c.error), esc(tries(c))])),
-    `<p>Total: ${sum('input_tokens')} in, ${sum('output_tokens')} out, ${sum('thinking_tokens')} thinking tokens; ${(sum('ms') / 1000).toFixed(0)} s of calls; $0 on the free tier.</p>`);
+    `<p>Total: ${sum('input_tokens')} in, ${sum('output_tokens')} out, ${sum('thinking_tokens')} thinking tokens; ${(sum('ms') / 1000).toFixed(0)} s of calls; $${sum('cost_usd').toFixed(4)} billed to the Azure credit (the Gemini free tier is $0).</p>`);
   }
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Run report ${esc(f.edition)}</title>
 <style>:root{--bg:#fff;--fg:#1a1a1a;--mute:#666;--line:#ddd;--card:#f7f7f5;--accent:#0b57d0}

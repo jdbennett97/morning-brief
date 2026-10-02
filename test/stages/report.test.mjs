@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { makeItem } from '../../engine/lib/item.mjs';
 import { memoryIndex } from '../../engine/lib/memory.mjs';
 import { assembleStory } from '../../engine/stages/assemble.mjs';
@@ -60,4 +63,19 @@ test('edition: the headline list carries each story\'s summary; "didn\'t make th
   const e = buildEdition({ edition: '2026-09-25' }, { assemble: { stories: [st('l'), st('c'), st('y')] }, select: sel, judge: { judged: { l: j('l'), c: j('c'), y: j('y') } }, cards: { cards: [], list } }, { status: 'ok', reasons: [] });
   assert.deepEqual(e.list, [{ id: 'l', headline: 'H l', kind: 'research', summary: 'What happened. Why it is interesting.', primary, cleared: false, reason: 'I2·R5 · r l', text_read: true }]);
   assert.deepEqual(e.below_cut.map((x) => x.id), ['c']);
+});
+
+test('report: the LLM calls recorded in the run folder are listed, with what Azure billed', () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mb-report-'));
+  fs.mkdirSync(path.join(outDir, 'llm'));
+  const entry = (stage, cost) => ({ entry: { stage, model: 'azure:gpt-6-luna', ms: 2000, attempts: 1, input_tokens: 1000, output_tokens: 200, thinking_tokens: 50, finish: 'STOP', cost_usd: cost, paid_cost_usd: cost, error: null } });
+  fs.writeFileSync(path.join(outDir, 'llm', '01-judge.json'), JSON.stringify(entry('judge', 0.0065)));
+  fs.writeFileSync(path.join(outDir, 'llm', '02-list.json'), JSON.stringify(entry('list', 0.0002)));
+  fs.writeFileSync(path.join(outDir, 'llm', 'notes.txt'), 'not a call record');
+  const items = [makeItem({ id: 'hn:1', source: 'hn', family: 'community', title: 'T', url: 'https://a.com/t' })];
+  const fetch = { edition: '2026-09-25', now: '2026-09-25T18:34:00.000Z', since: '2026-09-24T06:34:00.000Z', replay: true, items, health: [{ source: 'hn', ok: true, parsed: 1, emitted: 1, ms: 1, notes: [], error: null }], notices: [] };
+  const html = renderReport({ outDir }, { fetch, normalize: normalize(items) }, { status: 'ok', reasons: [] });
+  assert.match(html, /<h2>LLM calls \(2\)<\/h2>/);
+  assert.match(html, /<td>01-judge\.json<\/td><td>judge<\/td>/);
+  assert.match(html, /\$0\.0067 billed to the Azure credit/);
 });
