@@ -139,8 +139,12 @@ function evalGrouping(runDir) {
     const items = new Set(gu.items);
     runOf[gid] = normalize.units.filter((u) => u.keys.some((k) => k.startsWith('url:') && urls.has(k.slice(4))) || u.item_ids.some((i) => items.has(i))).map((u) => u.uid);
   }
+  // Units screened out as one story (dropped[].story, since grouping screens per story) are a
+  // merge like a kept story: for recall, precision and the must-nots alike.
+  const screened = Object.values(Object.groupBy(group.dropped.filter((d) => d.story != null), (d) => d.story)).map((ds) => ({ unit_ids: ds.map((d) => d.uid), headline: '(screened out)', screened: true }));
+  const all = [...group.stories, ...screened];
   const storyOf = new Map();
-  group.stories.forEach((s, n) => s.unit_ids.forEach((uid) => storyOf.set(uid, n)));
+  all.forEach((s, n) => s.unit_ids.forEach((uid) => storyOf.set(uid, n)));
   const together = (a, b) => runOf[a].some((x) => runOf[b].some((y) => storyOf.get(x) != null && storyOf.get(x) === storyOf.get(y)));
   // Gold groups (transitive), for scoring every pair the run merged.
   const parent = Object.fromEntries(Object.keys(g.units).map((u) => [u, u]));
@@ -153,7 +157,7 @@ function evalGrouping(runDir) {
   let pairs = 0;
   let right = 0;
   const unscored = [];
-  for (const s of group.stories) {
+  for (const s of all) {
     let n = 0;
     for (let i = 0; i < s.unit_ids.length; i++) {
       for (let j = i + 1; j < s.unit_ids.length; j++) {
@@ -168,10 +172,11 @@ function evalGrouping(runDir) {
   }
   unscored.sort((a, b) => b.n - a.n);
   const found = g.same.filter(([a, b]) => together(a, b));
+  const foundScreened = found.filter(([a, b]) => runOf[a].some((x) => all[storyOf.get(x)]?.screened)).length;
   const violations = g.different.filter(([a, b]) => together(a, b));
   const unmapped = Object.entries(runOf).filter(([, u]) => !u.length).map(([gid]) => gid);
   const nUnscored = unscored.reduce((t, x) => t + x.n, 0);
-  console.log(`${day} · ${runDir}: precision ${pairs ? (right / pairs).toFixed(2) : 'n/a'} (${right}/${pairs} scored merged pairs right), recall ${(found.length / g.same.length).toFixed(2)} (${found.length}/${g.same.length}), must-not violations ${violations.length}${violations.length ? ` [${violations.map((p) => p.join('~')).join(' ')}]` : ''}${unmapped.length ? `; gold units not found in this run: ${unmapped.join(' ')}` : ''}`);
+  console.log(`${day} · ${runDir}: precision ${pairs ? (right / pairs).toFixed(2) : 'n/a'} (${right}/${pairs} scored merged pairs right), recall ${(found.length / g.same.length).toFixed(2)} (${found.length}/${g.same.length}${foundScreened ? `, ${foundScreened} inside screened-out stories` : ''}), must-not violations ${violations.length}${violations.length ? ` [${violations.map((p) => p.join('~')).join(' ')}]` : ''}${unmapped.length ? `; gold units not found in this run: ${unmapped.join(' ')}` : ''}`);
   if (nUnscored) console.log(`  ${nUnscored} merged pairs outside the gold set, from ${unscored.length} stories; largest: ${unscored.slice(0, 3).map((x) => `"${short(x.headline, 60)}" (${x.units} units)`).join(', ')}`);
   return { right, pairs, found: found.length, same: g.same.length, violations: violations.length };
 }

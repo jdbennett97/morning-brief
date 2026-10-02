@@ -1,32 +1,21 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["stories", "dropped"],
+  "required": ["stories"],
   "properties": {
     "stories": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["units", "headline", "orgs", "models", "continues"],
+        "required": ["units", "headline", "orgs", "models", "continues", "drop"],
         "properties": {
           "units": { "type": "array", "items": { "type": "string" } },
           "headline": { "type": "string" },
           "orgs": { "type": "array", "items": { "type": "string" } },
           "models": { "type": "array", "items": { "type": "string" } },
-          "continues": { "type": "string" }
-        }
-      }
-    },
-    "dropped": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["uid", "reason"],
-        "properties": {
-          "uid": { "type": "string" },
-          "reason": { "type": "string", "enum": ["not_ai", "promo"] }
+          "continues": { "type": "string" },
+          "drop": { "type": "string", "enum": ["", "not_ai", "promo"] }
         }
       }
     }

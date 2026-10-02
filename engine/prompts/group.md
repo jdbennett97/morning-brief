@@ -3,12 +3,13 @@ A story is ONE real-world event: a specific launch or release, paper, incident, 
 Put units in the same story when they report that same event, even if framed differently or from different kinds of sources: the announcement, news articles and discussion threads about it, and benchmark results, weights, papers or code for that same release. A lab's post, news articles, a Hacker News thread, a Hugging Face repo and a paper about the same release are ONE story.
 A post whose subject is something else involving the model or product (a demo, app or video someone made with it, a tip, a complaint, a bug, a privacy or security finding) is its own story, even when its title names the model.
 Keep units apart when they share a company, model or theme but concern different events: "Lab X releases model Y" vs "someone built a demo with model Y"; a product release vs a bug report about that product; two different papers about agents. A model and a variant released on a different day (TTS, voice, image, Live) are different events, and benchmark results for model X are not the release of X's TTS; models announced together in one launch stay one story. Never group by topic. When unsure, keep apart.
-DROP a unit (put it in "dropped") only if:
+Group every unit this way, including the ones you drop: two posts about the same gadget, outage or court case are one story even if neither is about AI.
+DROP a story (set "drop" to the reason; otherwise "") only if:
 - not_ai: AI is absent or incidental (general tech, gadgets, politics or science that only mentions AI). A crypto exchange hack, a git host outage or a CVE in antivirus software is not AI.
 - promo: deals/discounts, sponsored content, events/webinars, job posts, customer-success marketing.
 Anything about AI, machine learning, LLMs, models, agents, AI companies, or chips and data centers for AI counts as AI, including opinion, Show HN projects, questions, lawsuits, policy and security incidents. Product launches, funding news and open-source releases are not promo. When unsure, keep the unit.
-Units marked [official] or [research] are never dropped. Hot takes about AI are NOT dropped.
+A story with a unit marked [official] or [research] is never dropped. Hot takes about AI are NOT dropped.
 RECENT lists stories already shown. Set "continues" to a RECENT id ONLY if the story is that same event or a direct development of it (more coverage, reactions, weights/paper/code/benchmarks later released for that same announced model, official responses). A different event involving the same company or model is NOT a continuation: use "".
 headline: <= 14 words, factual, present tense, no hype, plain English; name the actor and the event.
 orgs: the organizations the story is about. models: the model names it is about, as written (e.g. "Claude Opus 5.5").
-OUTPUT only: (1) every story with two or more units, (2) every single-unit story that continues a RECENT story, and (3) every dropped unit. A unit you don't mention becomes its own story, with its title as the headline. Mention each unit at most once.
+OUTPUT only: (1) every story with two or more units, (2) every single-unit story that continues a RECENT story, and (3) every story you drop, even a single unit. A unit you don't mention becomes its own kept story, with its title as the headline. Mention each unit at most once.

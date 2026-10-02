@@ -69,7 +69,7 @@ const units = (items) => normalize(items).units;
 test('group: duplicates keep their first placement, unknown ids are ignored, unmentioned units are their own stories', () => {
   const us = units([item({ title: 'a' }), item({ title: 'b' }), item({ title: 'c' })]);
   const [a, b, c] = us.map((u) => u.uid);
-  const r = checkGrouping({ stories: [{ units: [a, b, 'u999'], headline: 'AB' }, { units: [b], headline: 'B again' }], dropped: [] }, us);
+  const r = checkGrouping({ stories: [{ units: [a, b, 'u999'], headline: 'AB' }, { units: [b], headline: 'B again' }] }, us);
   assert.deepEqual(r.stories.map((s) => s.unit_ids), [[a, b], [c]]);
   assert.deepEqual([r.stats.duplicates, r.stats.unknown, r.stats.singles], [1, 1, 1]);
   assert.equal(r.stories[1].headline, 'c', 'a single keeps its title as the headline');
@@ -83,16 +83,25 @@ test('group: official, research and popular units are never dropped; continues m
   ]);
   const uid = (title) => us.find((u) => u.title === title).uid;
   const bands = { [uid('hot')]: 'high' };
-  const r = checkGrouping({ stories: [{ units: [], headline: '' }], dropped: us.map((u) => ({ uid: u.uid, reason: 'promo' })) }, us, { bands });
+  const r = checkGrouping({ stories: [{ units: [], headline: '' }, ...us.map((u) => ({ units: [u.uid], headline: u.title, drop: 'promo' }))] }, us, { bands });
   assert.equal(r.stats.restored, 2);
-  assert.deepEqual(r.dropped, [{ uid: uid('deal'), reason: 'promo' }]);
-  const c = checkGrouping({ stories: [{ units: [uid('deal')], headline: 'x', continues: 's_old' }, { units: [uid('GPT'), uid('hot')], headline: 'y', continues: 's_known' }], dropped: [] }, us, { recentIds: new Set(['s_known']) });
+  assert.deepEqual(r.dropped, [{ uid: uid('deal'), reason: 'promo', story: 1 + us.findIndex((u) => u.title === 'deal') }]);
+  const c = checkGrouping({ stories: [{ units: [uid('deal')], headline: 'x', continues: 's_old' }, { units: [uid('GPT'), uid('hot')], headline: 'y', continues: 's_known' }] }, us, { recentIds: new Set(['s_known']) });
   assert.deepEqual(c.stories.map((s) => s.continues), [null, 's_known']);
+});
+
+test('group: screening is per story: a dropped story goes whole, and one popular unit keeps the whole story together', () => {
+  const us = units([item({ title: 'VR glasses launch' }), item({ title: 'VR glasses hands-on', engagement: { points: 400 } }), item({ title: 'Fridge update A' }), item({ title: 'Fridge update B' })]);
+  const [vr1, vr2, f1, f2] = us.map((u) => u.uid);
+  const r = checkGrouping({ stories: [{ units: [vr1, vr2], headline: 'VR glasses', drop: 'not_ai' }, { units: [f1, f2], headline: 'Fridges', drop: 'not_ai' }] }, us, { bands: { [vr2]: 'high' } });
+  assert.deepEqual(r.stories.map((s) => [s.unit_ids, s.origin]), [[[vr1, vr2], 'restored']], 'restored as one story, not two singletons');
+  assert.deepEqual(r.dropped, [{ uid: f1, reason: 'not_ai', story: 1 }, { uid: f2, reason: 'not_ai', story: 1 }]);
+  assert.equal(r.stats.restored, 2);
 });
 
 test('group: a story with more than 40 units is split back into its units', () => {
   const us = units(Array.from({ length: 41 }, (_, i) => item({ title: `t${i}` })));
-  const r = checkGrouping({ stories: [{ units: us.map((u) => u.uid), headline: 'everything' }], dropped: [] }, us);
+  const r = checkGrouping({ stories: [{ units: us.map((u) => u.uid), headline: 'everything' }] }, us);
   assert.equal(r.stories.length, 41);
   assert.equal(r.stats.split, 1);
 });
@@ -104,13 +113,13 @@ test('group stage: a failed call makes every unit its own story and degrades the
   const failed = await groupStage.run({ ...ctx, llm: fakeLlm(() => ({ error: 'HTTP 400: API key not valid.' })) }, { normalize: n });
   assert.equal(failed.stories.length, 24);
   assert.equal(failed.flags[0].code, 'group_fallback');
-  const kept = await groupStage.run({ ...ctx, llm: fakeLlm(() => ({ stories: [], dropped: [] })) }, { normalize: n });
+  const kept = await groupStage.run({ ...ctx, llm: fakeLlm(() => ({ stories: [] })) }, { normalize: n });
   assert.equal(kept.stories.length, 24);
   assert.deepEqual(kept.flags.map((x) => x.code), ['keep_rate'], 'keeping 100% of units is outside 40-90%');
   assert.equal(kept.stats.llm_keep_rate, 1);
   // Official units can't be dropped, so a run of release streams alone is not checked (always 100%).
   const official = normalize(Array.from({ length: 24 }, (_, i) => item({ source: 'openrouter', family: 'official', official_kind: 'model_catalog', vendor: 'openai', title: `m${i}`, url: `https://openrouter.ai/openai/m-${i}` })));
-  const rel = await groupStage.run({ ...ctx, llm: fakeLlm(() => ({ stories: [], dropped: [] })) }, { normalize: official });
+  const rel = await groupStage.run({ ...ctx, llm: fakeLlm(() => ({ stories: [] })) }, { normalize: official });
   assert.deepEqual(rel.flags, []);
   assert.equal(rel.stats.droppable, 0);
 });
@@ -128,7 +137,7 @@ test('group: a unit with no snippet shows its URL path words, and the AI-terms r
   assert.equal(urlWords(url), 'tech industry artificial intelligence used books sent to the us for ai scanning');
   const n = normalize([item({ title: 'Japanese used bookstores see 5x sales surge', url })]);
   assert.match(unitLines(n.units, new Map(n.items.map((i) => [i.id, i])))[0], /\|\| \(url: tech industry artificial intelligence/);
-  const r = checkGrouping({ stories: [], dropped: [{ uid: n.units[0].uid, reason: 'not_ai' }] }, n.units);
+  const r = checkGrouping({ stories: [{ units: [n.units[0].uid], headline: 'h', drop: 'not_ai' }] }, n.units);
   assert.equal(r.stats.restored, 1);
 });
 

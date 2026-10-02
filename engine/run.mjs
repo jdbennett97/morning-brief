@@ -17,6 +17,7 @@
 //   --backup-judge     rank with the backup model only, sparing the judge model's daily quota (label batches)
 //   --judge-model <id> judge with another model, with the judge's request cap: a Gemini id (gemini-3.7-flash)
 //                      or an Azure deployment (azure:gpt-6-sol; needs AZURE_OPENAI_ENDPOINT and _API_KEY in .env)
+//   --judge-effort <e> the judge's reasoning effort: low, medium or high (default LLM.thinking.judge)
 // State is saved only by a run that didn't fail, ran fetch itself (not --from) and got as far as
 // remember, so a run that stops early can't mark releases seen without remembering what it showed
 // (a --no-llm run saves once normalize is done).
@@ -53,6 +54,7 @@ const { values: opt } = parseArgs({
     now: { type: 'string' },
     'backup-judge': { type: 'boolean', default: false },
     'judge-model': { type: 'string' },
+    'judge-effort': { type: 'string' },
   },
 });
 
@@ -86,6 +88,10 @@ async function main() {
   if (opt['judge-model']) {
     LLM.maxRequestsPerRun[opt['judge-model']] ??= LLM.maxRequestsPerRun[LLM.models.judge];
     LLM.models.judge = opt['judge-model'];
+  }
+  if (opt['judge-effort']) {
+    if (!['low', 'medium', 'high'].includes(opt['judge-effort'])) throw new Error(`--judge-effort ${opt['judge-effort']}: use low, medium or high`);
+    LLM.thinking.judge = opt['judge-effort'];
   }
   const llm = opt['no-llm'] ? null : createLlm({
     apiKey: process.env.GEMINI_API_KEY, azure: { endpoint: process.env.AZURE_OPENAI_ENDPOINT, apiKey: process.env.AZURE_OPENAI_API_KEY }, dir: path.join(outDir, 'llm'),

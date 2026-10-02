@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SELECT } from '../../engine/config.mjs';
+import { runStatus } from '../../engine/lib/status.mjs';
 import { parseVersion, placeStory, select, versionBump } from '../../engine/stages/select.mjs';
 
 // Minimal assembled stories and judge rows (the fields select reads).
@@ -125,9 +126,11 @@ test('zero cleared: the closest call is named with its scores and reason', () =>
   assert.equal(out.banner, 'Nothing cleared the bar today. Closest call: "A small paper" (I2·R4: an incremental result).');
 });
 
-test('sanity: no story at importance >= 3 despite a high band is a flatline (degraded)', () => {
+test('gate 6: no story at importance >= 3 despite a high band is a flatline, and the edition is degraded', () => {
   const out = run([[story('a', { band: 'high' }), jr({ importance: 2 })], [story('b'), jr({ importance: 1 })]]);
   assert.ok(out.flags.some((f) => f.code === 'flatline' && f.level === 'degraded'));
+  const fetch = { items: [{}], health: [{ source: 'hn', ok: true }, { source: 'openrouter', ok: true }] };
+  assert.equal(runStatus({ fetch, select: out }).status, 'degraded');
 });
 
 test('a failed judge lists only code-confirmed releases, unranked, and never falls back to feed order', () => {

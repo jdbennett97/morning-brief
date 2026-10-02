@@ -10,7 +10,8 @@
 //   node tools/backtest.mjs 2026-08-31 2026-09-24            -> out/backtest/<first>_<last>/report.json
 //   --no-judge   stop after group and assemble (e.g. while the judge's daily quota is used up)
 //   --judge-model=<id>  judge with another model than LLM.models.judge (e.g. azure:gpt-6-sol)
-// Scores are kept in judge-<model>-<prompt version>.json, so a changed prompt or model is judged again.
+//   --judge-effort=<low|medium|high>  the judge's reasoning effort (default LLM.thinking.judge)
+// Scores are kept in judge-<model>-<effort>-<prompt version>.json, so a changed prompt, model or effort is judged again.
 //   --refresh    redo fetch, normalize and assemble from the recordings (no LLM calls), keeping
 //                each day's saved grouping; needed after a code change to those stages
 
@@ -41,6 +42,11 @@ const JUDGE_MODEL = process.argv.find((a) => a.startsWith('--judge-model='))?.sl
 if (JUDGE_MODEL) {
   LLM.maxRequestsPerRun[JUDGE_MODEL] ??= LLM.maxRequestsPerRun[LLM.models.judge];
   LLM.models.judge = JUDGE_MODEL;
+}
+const JUDGE_EFFORT = process.argv.find((a) => a.startsWith('--judge-effort='))?.slice('--judge-effort='.length) || null;
+if (JUDGE_EFFORT) {
+  if (!['low', 'medium', 'high'].includes(JUDGE_EFFORT)) throw new Error(`--judge-effort=${JUDGE_EFFORT}: use low, medium or high`);
+  LLM.thinking.judge = JUDGE_EFFORT;
 }
 const REFRESH = process.argv.includes('--refresh');
 const ONLY = 'openrouter,hf_orgs,labwatch';
@@ -83,7 +89,7 @@ async function main() {
     const k = s.keys.join(' ') || s.item_ids.join(' ');
     if (!byKeys.has(k)) byKeys.set(k, { ...s, story_id: `bt${byKeys.size + 1}`, window_since: perDay[day].fetch.since });
   }
-  const judgedFile = path.join(outDir, `judge-${LLM.models.judge.replace(/[^\w.-]+/g, '_')}-${judgeSetup(loadProfile(PROFILE_PATH)).version.slice(0, 8)}.json`);
+  const judgedFile = path.join(outDir, `judge-${LLM.models.judge.replace(/[^\w.-]+/g, '_')}-${LLM.thinking.judge}-${judgeSetup(loadProfile(PROFILE_PATH)).version.slice(0, 8)}.json`);
   let judge = fs.existsSync(judgedFile) ? JSON.parse(fs.readFileSync(judgedFile, 'utf8')) : null;
   if (!judge) {
     const llm = createLlm({ apiKey: process.env.GEMINI_API_KEY, azure: { endpoint: process.env.AZURE_OPENAI_ENDPOINT, apiKey: process.env.AZURE_OPENAI_API_KEY }, dir: path.join(outDir, 'llm') });

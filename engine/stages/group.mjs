@@ -1,10 +1,13 @@
-// Stage 4: group units into stories and screen out non-AI and promotional units (docs/DESIGN.md
+// Stage 4: group units into stories and screen out non-AI and promotional stories (docs/DESIGN.md
 // §3.3), one bulk call. The answer lists only stories of 2+ units, single units that continue a
-// recently shown story, and drops; every unit it doesn't mention is its own story. (Asking the
-// bulk model to list all ~220 units lost a quarter of them on 9/25, so omission now means
-// "alone".) Code then checks the answer: each unit at most once, official, research and popular
-// units never dropped, `continues` only to a recently shown story, no giant stories, and a sane
-// keep rate. If the call fails, every unit becomes its own story and the run is degraded.
+// recently shown story, and stories to drop; every unit it doesn't mention is its own story.
+// (Asking the bulk model to list all ~220 units lost a quarter of them on 9/25, so omission now
+// means "alone".) Screening is per story, not per unit: when the model dropped units one by one,
+// code restored the popular ones as singletons, which split 6 of the 8 gold pairs it missed (9/22,
+// 9/24). Code then checks the answer: each unit at most once, a dropped story with an official,
+// research or popular unit kept whole, `continues` only to a recently shown story, no giant
+// stories, and a sane keep rate. If the call fails, every unit becomes its own story and the run
+// is degraded.
 
 import { GROUP, LLM, VENDORS } from '../config.mjs';
 import { BAND_RANK, evidence } from '../lib/popularity.mjs';
@@ -59,7 +62,7 @@ export function unitLines(units, itemsById) {
  */
 export function suspectMerges(stories, unitsById, { outlets = new Set(), isVendorDomain = () => false } = {}) {
   const out = [];
-  for (const s of stories.filter((x) => x.unit_ids.length > 1 && x.origin === 'llm')) {
+  for (const s of stories.filter((x) => x.unit_ids.length > 1 && ['llm', 'restored'].includes(x.origin))) {
     const units = s.unit_ids.map((uid) => unitsById.get(uid));
     for (const u of units) {
       const host = domainOf(u.url);
@@ -80,7 +83,11 @@ export function checkGrouping(answer, units, { bands = {}, recentIds = new Set()
   const placed = new Set();
   const stats = { duplicates: 0, unknown: 0, restored: 0, singles: 0, split: 0, bad_continues: 0 };
   const stories = [];
-  for (const s of answer?.stories ?? []) {
+  const dropped = [];
+  // Never dropped: official, research and popular units, and a not_ai unit whose title names AI outright.
+  const isProtected = (u, reason) => u.official || u.families.includes('research') || BAND_RANK[bands[u.uid] ?? 'low'] >= BAND_RANK.medium
+    || (reason === 'not_ai' && AI_TERMS.test(`${u.title} ${urlWords(u.url)}`));
+  for (const [n, s] of (answer?.stories ?? []).entries()) {
     const ids = [];
     for (const uid of s.units ?? []) {
       if (!byUid.has(uid)) { stats.unknown++; continue; }
@@ -89,23 +96,18 @@ export function checkGrouping(answer, units, { bands = {}, recentIds = new Set()
       ids.push(uid);
     }
     if (!ids.length) continue;
+    // A dropped story goes as a whole (`story`: its place in the answer, so its units stay one
+    // event in the eval); one protected unit keeps all of it, still as one story.
+    const drop = ['not_ai', 'promo'].includes(s.drop) ? s.drop : null;
+    if (drop && !ids.some((uid) => isProtected(byUid.get(uid), drop))) { dropped.push(...ids.map((uid) => ({ uid, reason: drop, story: n }))); continue; }
+    if (drop) stats.restored += ids.length;
     let continues = s.continues && s.continues !== 'null' ? s.continues : null;
     if (continues && !recentIds.has(continues)) { stats.bad_continues++; continues = null; }
-    const story = { unit_ids: ids, headline: s.headline || byUid.get(ids[0]).title, orgs: s.orgs ?? [], models: s.models ?? [], continues, origin: 'llm' };
+    const story = { unit_ids: ids, headline: s.headline || byUid.get(ids[0]).title, orgs: s.orgs ?? [], models: s.models ?? [], continues, origin: drop ? 'restored' : 'llm' };
     if (ids.length > GROUP.maxStoryUnits) { // too big to be one event: split back into its units
       stats.split++;
       stories.push(...ids.map((uid) => ({ unit_ids: [uid], headline: byUid.get(uid).title, orgs: [], models: [], continues: null, origin: 'split' })));
     } else stories.push(story);
-  }
-  const dropped = [];
-  for (const d of answer?.dropped ?? []) {
-    const u = byUid.get(d.uid);
-    if (!u) { stats.unknown++; continue; }
-    if (placed.has(d.uid)) { stats.duplicates++; continue; }
-    placed.add(d.uid);
-    const protectedUnit = u.official || u.families.includes('research') || BAND_RANK[bands[d.uid] ?? 'low'] >= BAND_RANK.medium
-      || (d.reason === 'not_ai' && AI_TERMS.test(`${u.title} ${urlWords(u.url)}`));
-    if (protectedUnit) { stats.restored++; stories.push({ unit_ids: [d.uid], headline: u.title, orgs: [], models: [], continues: null, origin: 'restored' }); } else dropped.push({ uid: d.uid, reason: d.reason });
   }
   for (const u of units) { // not mentioned: its own story
     if (placed.has(u.uid)) continue;
@@ -143,7 +145,7 @@ export default {
       if (res.ok) { raw = res.json; result = checkGrouping(res.json, units, { bands, recentIds }); } else error = res.error;
     }
     if (!result && units.length) { // the call failed: every unit is its own story
-      result = checkGrouping({ stories: [], dropped: [] }, units);
+      result = checkGrouping({ stories: [] }, units);
       for (const s of result.stories) s.origin = 'fallback';
       result.stats = { fallback: true, error };
       flags.push({ level: 'degraded', code: 'group_fallback', text: `Grouping failed (${error}); every item is its own story today` });
@@ -153,7 +155,7 @@ export default {
     // The keep rate counts only units the model may drop (official and research units never are),
     // and the sanity band applies to the model's own rate, before popular units are restored.
     const droppable = units.filter((u) => !u.official && !u.families.includes('research'));
-    const llmDropped = (raw?.dropped ?? []).filter((d) => droppable.some((u) => u.uid === d.uid)).length;
+    const llmDropped = (raw?.stories ?? []).filter((s) => ['not_ai', 'promo'].includes(s.drop)).flatMap((s) => s.units ?? []).filter((uid) => droppable.some((u) => u.uid === uid)).length;
     const llmKeepRate = droppable.length ? 1 - llmDropped / droppable.length : 1;
     const kept = units.length - result.dropped.length;
     Object.assign(result.stats, {
