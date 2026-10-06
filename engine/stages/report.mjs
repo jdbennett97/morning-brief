@@ -31,7 +31,7 @@ export function buildEdition(ctx, o, status) {
     banner: sel.banner,
     notices: status.reasons.map((r) => r.text),
     tiers: ['big', 'worth', 'lane'].map((t) => ({ id: t, title: TIER_TITLES[t], stories: cards.filter((c) => c.tier === t) })),
-    list: (o.cards?.list ?? []).map((x) => ({ id: x.story_id, headline: x.headline, kind: x.kind, summary: x.summary, primary: x.primary, cleared: x.cleared, reason: reason(x.story_id), text_read: x.text_read })),
+    list: (o.cards?.list ?? []).map((x) => ({ id: x.story_id, headline: x.headline, kind: x.kind, summary: x.summary, primary: x.primary, cleared: x.cleared, followup: x.followup ?? null, reason: reason(x.story_id), text_read: x.text_read })),
     unranked: (sel.tiers.unranked ?? []).map((id) => ({ id, headline: stories.get(id).headline, url: stories.get(id).primary.url })),
     below_cut: belowCut,
   };
@@ -45,7 +45,7 @@ function cardHtml(c) {
 }
 
 function listHtml(x, p) {
-  return `<div class="li"><div class="h">${link(x.primary.url, x.headline)}</div>
+  return `<div class="li"><div class="h">${link(x.primary.url, x.headline)}${x.followup ? ' <span class="pill">Update</span>' : ''}</div>
 <div class="meta">${esc(x.kind)} · I${p.I}·R${p.R} · ${x.cleared ? 'cleared the bar' : 'below the bar'} · ${esc(x.primary.label)}${x.text_read ? '' : ' · <b>not read</b>'}${x.error ? ` · <b>summary failed: ${esc(x.error)}</b>` : ''}</div>
 <p>${esc(x.summary)}</p></div>`;
 }

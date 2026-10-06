@@ -3,6 +3,8 @@
 //
 //   node tools/eval.mjs <run dir> [<run dir> ...]   labels vs the run's picks (gates L2-L5), misses and junk by likely cause
 //   node tools/eval.mjs grouping <run dir> [...]    grouping vs data/labels/gold-groups.json (gate 1)
+//   node tools/eval.mjs repeats <run dir> [...]     L7: stories shown on one day that repeat an earlier day's (runs made in order)
+//   node tools/eval.mjs streams <run dir> [...]     stream ablation: your must/want stories that only one stream found
 //
 // Labels map onto a run's stories through shared member URLs, so a run with different grouping
 // or prompts is scored on the same labels; a story that mixes labeled stories takes the highest
@@ -44,6 +46,17 @@ function cause(miss, p, label) {
   return 'the bar (I3 needs R4)';
 }
 
+/** One day's labels as a lookup: the highest label among the labeled stories sharing a URL with `urls`. */
+function labelLookup(labels) {
+  const byUrl = new Map();
+  // A member you marked "not the same story" doesn't carry the story's label.
+  for (const l of labels) { const off = new Set((l.not_same ?? []).map(canon)); for (const u of l.urls) if (!off.has(u)) (byUrl.get(u) ?? byUrl.set(u, []).get(u)).push(l); }
+  return (urls) => {
+    const hits = [...new Set(urls.flatMap((u) => byUrl.get(u) ?? []))];
+    return hits.sort((a, b) => RANK[b.label] - RANK[a.label])[0] ?? null;
+  };
+}
+
 function evalRun(runDir) {
   const fetch = read(path.join(runDir, '01-fetch.json'));
   const day = fetch.edition;
@@ -56,13 +69,7 @@ function evalRun(runDir) {
   const normalize = read(path.join(runDir, '03-normalize.json'));
   const group = read(path.join(runDir, '04-group.json'));
 
-  const byUrl = new Map();
-  // A member you marked "not the same story" doesn't carry the story's label.
-  for (const l of labels) { const off = new Set((l.not_same ?? []).map(canon)); for (const u of l.urls) if (!off.has(u)) (byUrl.get(u) ?? byUrl.set(u, []).get(u)).push(l); }
-  const labelOf = (urls) => {
-    const hits = [...new Set(urls.flatMap((u) => byUrl.get(u) ?? []))];
-    return hits.sort((a, b) => RANK[b.label] - RANK[a.label])[0] ?? null;
-  };
+  const labelOf = labelLookup(labels);
   // The run's stories, plus the units screening dropped (as stories that never cleared).
   const itemsById = new Map(normalize.items.map((i) => [i.id, i]));
   const rows = [
@@ -181,6 +188,78 @@ function evalGrouping(runDir) {
   return { right, pairs, found: found.length, same: g.same.length, violations: violations.length };
 }
 
+/**
+ * L7 across consecutive days (runs made in order with --save-state): a story shown today (card or
+ * headline list) that shares a canonical URL with one shown on an earlier day is a repeat, unless
+ * the engine marked it as an update. Headlines with mostly the same words are listed for
+ * review: the same event with no shared link is what key-based memory can miss.
+ */
+function evalRepeats(runDirs) {
+  const words = (h) => new Set(h.toLowerCase().match(/[a-z0-9][a-z0-9.\-]+/g)?.filter((w) => w.length > 2) ?? []);
+  const overlap = (a, b) => { let n = 0; for (const w of a) if (b.has(w)) n++; return n / Math.max(1, Math.min(a.size, b.size)); };
+  const earlier = []; // { day, headline, urls:Set, words }
+  let repeats = 0;
+  for (const dir of runDirs) {
+    const day = read(path.join(dir, '01-fetch.json')).edition;
+    const stories = new Map(read(path.join(dir, '05-assemble.json')).stories.map((s) => [s.story_id, s]));
+    const cards = read(path.join(dir, '08-cards.json'));
+    const shown = [...cards.cards.map((c) => ({ ...c, where: 'card' })), ...(cards.list ?? []).map((x) => ({ ...x, where: 'list' }))]
+      .map((x) => ({ ...x, urls: new Set(stories.get(x.story_id).member_urls), words: words(x.headline) }));
+    const exact = [];
+    const similar = [];
+    for (const x of shown) {
+      const hit = earlier.find((e) => [...x.urls].some((u) => e.urls.has(u)));
+      if (hit && !x.followup) exact.push({ x, hit });
+      else if (!hit && !x.followup) { const near = earlier.find((e) => overlap(x.words, e.words) >= 0.6); if (near) similar.push({ x, hit: near }); }
+    }
+    repeats += exact.length;
+    console.log(`${day} · ${dir}: ${shown.length} shown, ${exact.length} repeat a story shown before${similar.length ? `, ${similar.length} headlines to check` : ''}`);
+    for (const { x, hit } of exact) console.log(`    REPEAT ${x.where.padEnd(4)} ${short(x.headline)}  (shown ${hit.day}: ${short(hit.headline, 60)})`);
+    for (const { x, hit } of similar) console.log(`    check  ${x.where.padEnd(4)} ${short(x.headline)}  (shown ${hit.day}: ${short(hit.headline, 60)})`);
+    earlier.push(...shown.map((x) => ({ day, headline: x.headline, urls: x.urls, words: x.words })));
+  }
+  console.log(`L7: ${repeats} repeats over ${runDirs.length} days (must be 0)`);
+}
+
+/**
+ * Stream ablation (§10 M0d): for each stream, how many of your must/want stories it found, and
+ * which of them no other stream did. A non-official stream with no unique find is a candidate to
+ * drop; official streams (OpenRouter, HF orgs, Lab Watch) are judged by L1 instead. Stories
+ * screening dropped count too, since a stream can find what the engine then throws away.
+ */
+function evalStreams(runDirs) {
+  const OFFICIAL = new Set(['openrouter', 'hf_orgs', 'labwatch']);
+  const found = {};
+  const unique = {};
+  let total = 0;
+  for (const dir of runDirs) {
+    const day = read(path.join(dir, '01-fetch.json')).edition;
+    const labels = readJsonl(path.join(LABELS, 'labels.jsonl')).filter((l) => l.day === day);
+    if (!labels.length) { console.log(`${day}: no labels yet (${dir})`); continue; }
+    const labelOf = labelLookup(labels);
+    const normalize = read(path.join(dir, '03-normalize.json'));
+    const itemsById = new Map(normalize.items.map((i) => [i.id, i]));
+    const urlsOf = (ids) => ids.map((id) => itemsById.get(id)).flatMap((i) => [i.url, i.discussion_url]).filter(Boolean).map(canon).filter(Boolean);
+    const rows = [
+      ...read(path.join(dir, '05-assemble.json')).stories.map((s) => ({ headline: s.headline, urls: s.member_urls, items: s.item_ids })),
+      ...read(path.join(dir, '04-group.json')).dropped.map((d) => normalize.units.find((u) => u.uid === d.uid)).map((u) => ({ headline: u.title, urls: urlsOf(u.item_ids), items: u.item_ids })),
+    ];
+    for (const r of rows) {
+      const l = labelOf(r.urls);
+      if (!l || RANK[l.label] < RANK.want) continue;
+      total++;
+      const sources = [...new Set(r.items.map((id) => itemsById.get(id)?.source).filter(Boolean))];
+      for (const s of sources) found[s] = (found[s] ?? 0) + 1;
+      if (sources.length === 1) (unique[sources[0]] ??= []).push(`${day} ${l.label.padEnd(4)} ${short(r.headline, 80)}`);
+    }
+  }
+  console.log(`Stream ablation: ${total} must/want stories`);
+  for (const s of Object.keys({ ...found, ...unique }).sort((a, b) => (unique[b]?.length ?? 0) - (unique[a]?.length ?? 0) || (found[b] ?? 0) - (found[a] ?? 0))) {
+    console.log(`  ${s.padEnd(10)} found ${String(found[s] ?? 0).padStart(3)}, only it ${String(unique[s]?.length ?? 0).padStart(3)}${OFFICIAL.has(s) ? '  (official: judged by L1)' : !unique[s] ? '  (no unique find: a candidate to drop)' : ''}`);
+    for (const x of unique[s] ?? []) console.log(`      ${x}`);
+  }
+}
+
 const args = process.argv.slice(2);
 if (args[0] === 'grouping' && args.length > 1) {
   const r = args.slice(1).map(evalGrouping).filter(Boolean);
@@ -188,5 +267,7 @@ if (args[0] === 'grouping' && args.length > 1) {
     const s = (k) => r.reduce((t, x) => t + x[k], 0);
     console.log(`overall: precision ${(s('right') / s('pairs')).toFixed(3)}, recall ${(s('found') / s('same')).toFixed(3)}, must-not violations ${s('violations')} (gate 1: >= 0.95, >= 0.85, 0)`);
   }
-} else if (args.length) args.forEach(evalRun);
-else { console.error('usage: node tools/eval.mjs <run dir> ... | grouping <run dir> ...'); process.exitCode = 1; }
+} else if (args[0] === 'repeats' && args.length > 1) evalRepeats(args.slice(1));
+else if (args[0] === 'streams' && args.length > 1) evalStreams(args.slice(1));
+else if (args.length) args.forEach(evalRun);
+else { console.error('usage: node tools/eval.mjs <run dir> ... | grouping <run dir> ... | repeats <run dir> ... | streams <run dir> ...'); process.exitCode = 1; }

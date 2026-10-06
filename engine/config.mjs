@@ -106,7 +106,9 @@ export const LLM = {
   // judge_backup: the backup model when it judges (M0c gate 5 measures low vs medium).
   thinking: { judge: 'low', judge_backup: 'low', bulk: 'low', group: 'high', extract: 'medium' },
   roles: { group: 'bulk' }, // which model groups
-  timeoutMs: { judge: 240_000, bulk: 150_000, backup: 150_000 },
+  // group: one call with high thinking, 46-105 s on 130-285 units, but 9/29 (298 units) passed 150 s
+  // and fell back to no grouping. Luna writes about 200 tokens/s, so the call's 65K-token cap needs ~330 s.
+  timeoutMs: { judge: 240_000, bulk: 150_000, backup: 150_000, group: 360_000 },
   maxCallsPerRun: 50,
   // HTTP requests, retries included: the free tier allows gemini-3.8-flash 20 a day, and failed
   // attempts count (8 = 2 chunks x 4 attempts). A Luna run sends about 30 (judge, extract, group,

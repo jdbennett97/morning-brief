@@ -83,7 +83,8 @@ function prepare(runDir) {
     const p = sel.placements[id];
     const j = judge.judged[id];
     const s = byId.get(id);
-    return [id, { stratum: st, placement: p.placement, overflowed: Boolean(p.overflowed), below_reason: p.below_reason ?? null, I: p.I, R: p.R, rules: p.rules ?? [], headline: s.headline,
+    // `overflowed` is what the page reveals as "Headline only": Worth stories past the card cap, and every headline-list story.
+    return [id, { stratum: st, placement: p.placement, overflowed: Boolean(p.overflowed) || st === 'overflow', below_reason: p.below_reason ?? null, I: p.I, R: p.R, rules: p.rules ?? [], headline: s.headline,
       event_type: j?.event_type ?? null, release_class: j?.release_class ?? null, source_quality: j?.source_quality ?? null, matched_interest: j?.matched_interest ?? null,
       importance_reason: j?.importance_reason ?? null, relevance_reason: j?.relevance_reason ?? null, judged_by: j?.judged_by ?? null, band: s.evidence.band }];
   }));

@@ -61,7 +61,7 @@ test('edition: the headline list carries each story\'s summary; "didn\'t make th
   const primary = { url: 'https://a.com/l', label: 'a.com', type: 'reporting' };
   const list = [{ story_id: 'l', headline: 'H l', kind: 'research', summary: 'What happened. Why it is interesting.', primary, cleared: false, text_read: true, source_url: 'https://a.com/l', supports_headline: true, error: null }];
   const e = buildEdition({ edition: '2026-09-25' }, { assemble: { stories: [st('l'), st('c'), st('y')] }, select: sel, judge: { judged: { l: j('l'), c: j('c'), y: j('y') } }, cards: { cards: [], list } }, { status: 'ok', reasons: [] });
-  assert.deepEqual(e.list, [{ id: 'l', headline: 'H l', kind: 'research', summary: 'What happened. Why it is interesting.', primary, cleared: false, reason: 'I2·R5 · r l', text_read: true }]);
+  assert.deepEqual(e.list, [{ id: 'l', headline: 'H l', kind: 'research', summary: 'What happened. Why it is interesting.', primary, cleared: false, followup: null, reason: 'I2·R5 · r l', text_read: true }]);
   assert.deepEqual(e.below_cut.map((x) => x.id), ['c']);
 });
 

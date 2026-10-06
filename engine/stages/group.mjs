@@ -141,7 +141,7 @@ export default {
     let raw = null;
     if (units.length) {
       // High thinking uses about 16K tokens before the answer, which counts against maxOutputTokens.
-      const res = await ctx.llm.call({ stage: 'group', role: LLM.roles.group, thinkingLevel: LLM.thinking.group, system: promptText('group'), user, schema: promptSchema('group'), maxOutputTokens: 65_536, expectOutputTokens: 24_000 });
+      const res = await ctx.llm.call({ stage: 'group', role: LLM.roles.group, thinkingLevel: LLM.thinking.group, timeoutMs: LLM.timeoutMs.group, system: promptText('group'), user, schema: promptSchema('group'), maxOutputTokens: 65_536, expectOutputTokens: 24_000 });
       if (res.ok) { raw = res.json; result = checkGrouping(res.json, units, { bands, recentIds }); } else error = res.error;
     }
     if (!result && units.length) { // the call failed: every unit is its own story

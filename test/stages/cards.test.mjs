@@ -71,7 +71,7 @@ test('cards: each headline-list story gets a summary from its article; a dropped
   const select = {
     tiers: { big: [], worth: ['w1'], lane: [], overflow: ['w2'], list: ['w2', 'b1', 'b2', 'b3'] },
     cards: ['w1'],
-    placements: { w1: { placement: 'worth', I: 4, R: 4 }, w2: { placement: 'worth', I: 4, R: 3, overflowed: true }, b1: { placement: 'below', I: 2, R: 5 }, b2: { placement: 'below', I: 2, R: 4 }, b3: { placement: 'below', I: 3, R: 3 } },
+    placements: { w1: { placement: 'worth', I: 4, R: 4 }, w2: { placement: 'worth', I: 4, R: 3, overflowed: true }, b1: { placement: 'below', I: 2, R: 5, followup: 'substantive_update' }, b2: { placement: 'below', I: 2, R: 4 }, b3: { placement: 'below', I: 3, R: 3 } },
   };
   const bodies = Object.fromEntries(ids.map((id) => [id, `<html><body><article>${LONG} ${id}</article></body></html>`]));
   const http = { get: async (url, { label }) => fakeHttp({ [label]: bodies[url.split('/').pop()] }).get(url, { label }) };
@@ -86,6 +86,7 @@ test('cards: each headline-list story gets a summary from its article; a dropped
   assert.deepEqual(out.dropped.map((d) => [d.story_id, d.tier]), [['w1', 'worth'], ['b2', 'list']]);
   assert.deepEqual([out.list[0].summary, out.list[0].cleared, out.list[0].text_read, out.list[0].primary.label], ['Summary b1.', false, true, 'news.com']);
   assert.deepEqual([out.list[1].summary, out.list[1].error], ['Snippet b3.', 'HTTP 503: overloaded']);
+  assert.deepEqual([Boolean(out.list[0].followup), out.list[1].followup], [true, null], 'a follow-up in the list is marked like a card');
   assert.ok(out.notices.some((n) => n.code === 'list_summary_failed'));
   assert.deepEqual(llm.requests.map((r) => r.stage), ['cards', 'cards', 'list', 'list', 'list']);
 });

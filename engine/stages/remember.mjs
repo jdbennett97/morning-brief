@@ -1,6 +1,8 @@
-// Stage 9: story memory write-back (docs/DESIGN.md §3.9). Shown cards are remembered (60 days)
-// so tomorrow's run can suppress rehashes and judge follow-ups; the headline list's stories are
-// "listed" and kept out of the list for 3 days. This changes ctx.state only; run.mjs saves
+// Stage 9: story memory write-back (docs/DESIGN.md §3.9). Stories shown as cards or in the
+// headline list are remembered (60 days) so later runs suppress rehashes and judge follow-ups: a
+// list story has a summary, so you've seen it (the M0d week: 12 of 14 repeats were list stories
+// coming back as cards or after the listing expired). List stories are also "listed", which
+// keeps them out of the list for 3 days whatever the judge says. This changes ctx.state only; run.mjs saves
 // state only for a run that didn't fail, so a failed run can't swallow a model release.
 
 import { MEMORY } from '../config.mjs';
@@ -12,7 +14,7 @@ export default {
   name: 'remember',
   async run(ctx, { assemble, cards }) {
     const stories = new Map(assemble.stories.map((s) => [s.story_id, s]));
-    const shown = (cards?.cards ?? []).map((c) => {
+    const shown = [...(cards?.cards ?? []), ...(cards?.list ?? []).map((x) => ({ ...x, tier: 'list' }))].map((c) => {
       const s = stories.get(c.story_id);
       return {
         story_id: c.story_id, headline: c.headline, vendor: s.vendor, keys: s.keys, member_urls: s.member_urls,

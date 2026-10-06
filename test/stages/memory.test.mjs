@@ -82,12 +82,14 @@ test('gate 4: weights released the day after an announcement come back as a subs
   assert.deepEqual([p.placement, p.followup], ['big', 'substantive_update'], 'new weights of that same model clear the follow-up floor');
 });
 
-test('remember: every story the headline list showed is listed for 3 days (strong keys only); listings past their day expire', async () => {
+test('remember: headline-list stories go into story memory like cards, and are listed for 3 days (strong keys only); listings past their day expire', async () => {
   const { default: rememberStage } = await import('../../engine/stages/remember.mjs');
   const s = (id, keys) => ({ story_id: id, headline: `H ${id}`, vendor: null, keys, member_urls: [], official: { artifacts: [] } });
   const ctx = { edition: '2026-09-25', state: { stories: {}, listed: { gone: { headline: 'x', keys: ['url:g'], listed_on: '2026-09-20', until: '2026-09-23' } } } };
-  const out = await rememberStage.run(ctx, { assemble: { stories: [s('o', ['url:o', 'model:m']), s('b', ['arxiv:2609.1'])] }, cards: { cards: [], list: [{ story_id: 'o' }, { story_id: 'b' }] } });
+  const out = await rememberStage.run(ctx, { assemble: { stories: [s('o', ['url:o', 'model:m']), s('b', ['arxiv:2609.1'])] }, cards: { cards: [], list: [{ story_id: 'o', headline: 'H o', summary: 'What happened.' }, { story_id: 'b', headline: 'H b', summary: 'S.' }] } });
   assert.deepEqual(Object.keys(ctx.state.listed).sort(), ['b', 'o']);
   assert.deepEqual(ctx.state.listed.o, { headline: 'H o', keys: ['url:o'], listed_on: '2026-09-25', until: '2026-09-28' });
   assert.equal(out.listed, 2);
+  assert.deepEqual(ctx.state.stories.o.shown, [{ date: '2026-09-25', tier: 'list', headline: 'H o', facts: 'What happened.' }], 'a list story is remembered, so tomorrow it is a rehash or a follow-up, not new');
+  assert.deepEqual(out.remembered, ['o', 'b']);
 });

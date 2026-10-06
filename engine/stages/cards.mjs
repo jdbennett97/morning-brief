@@ -118,6 +118,7 @@ export default {
         story_id: id, headline, kind: j.event_type, summary,
         primary: { url: s.primary.url, label: s.primary.domain, type: s.primary.class },
         cleared: select.placements[id].placement !== 'below',
+        followup: select.placements[id].followup === 'substantive_update' ? { kind: j.followup_kind, new_info: j.followup_new_info, shown_date: s.memory.shown_date } : null,
         text_read: src.read, source_url: src.url,
         supports_headline: card?.supports_headline ?? null,
         error: res.ok ? null : res.error,
