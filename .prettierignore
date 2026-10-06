@@ -1,0 +1,15 @@
+# Recorded, generated and installed files
+data/
+out/
+test/fixtures/
+node_modules/
+package-lock.json
+
+# Prose is never reflowed; engine/prompts/*.md are the LLM prompts themselves
+*.md
+
+# Source of the published labeling page; kept as published
+tools/labeler.html
+
+# Removed in M1
+.github/workflows/probe.yml

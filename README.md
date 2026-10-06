@@ -19,6 +19,8 @@ node engine/run.mjs --replay <recording dir>   # replay a recorded day offline (
 
 Copy `.env.example` to `.env` for local keys. `.env` is git-ignored.
 
+`npm run lint` (ESLint) and `npm run format` (Prettier) keep the code tidy; CI runs both checks and the tests on every pull request.
+
 ## In GitHub Actions
 
 `Probe sources` (`.github/workflows/probe.yml`) runs daily and on demand. It checks every source from GitHub's servers and uploads the raw responses as a 90-day artifact; these recorded days become the test set for M0d. Results appear in the run summary.
