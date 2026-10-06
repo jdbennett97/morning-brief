@@ -24,7 +24,10 @@ import { HTTP, LAB_WATCH, STREAMS, UA, VENDORS } from '../engine/config.mjs';
 import { createHttp } from '../engine/lib/http.mjs';
 import { orgsOf } from '../engine/sources/hf_orgs.mjs';
 
-const { values: opt, positionals } = parseArgs({ allowPositionals: true, options: { official: { type: 'boolean', default: false }, hour: { type: 'string', default: '13:05' } } });
+const { values: opt, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { official: { type: 'boolean', default: false }, hour: { type: 'string', default: '13:05' } },
+});
 const [first, last = first] = positionals;
 if (!/^\d{4}-\d{2}-\d{2}$/.test(first ?? '') || !/^\d{4}-\d{2}-\d{2}$/.test(last)) {
   console.error('usage: node tools/backfill.mjs <YYYY-MM-DD> [<last YYYY-MM-DD>] [--official] [--hour HH:MM]');
@@ -41,13 +44,20 @@ async function main(from, to) {
     const http = createHttp({ mode: 'live', dir: current, userAgent: UA, ...HTTP });
     const gets = [
       http.get('https://openrouter.ai/api/v1/models', { label: 'openrouter_models' }),
-      ...orgsOf(VENDORS).map(({ org }) => http.get(`https://huggingface.co/api/models?author=${org}&sort=createdAt&direction=-1&limit=${STREAMS.hf_orgs.limit}`, { label: `hf_org_${org}` })),
+      ...orgsOf(VENDORS).map(({ org }) =>
+        http.get(
+          `https://huggingface.co/api/models?author=${org}&sort=createdAt&direction=-1&limit=${STREAMS.hf_orgs.limit}`,
+          { label: `hf_org_${org}` },
+        ),
+      ),
       ...LAB_WATCH.map((f) => http.get(f.url, { label: `lab_${f.id}` })),
       http.get('https://www.latent.space/feed', { label: 'ainews' }),
     ];
     const res = await Promise.all(gets);
     const bad = res.filter((r) => !r.ok);
-    console.log(`today's lists: ${res.length - bad.length}/${res.length} ok${bad.length ? ` (failed: ${bad.map((r) => `${r.label} ${r.error}`).join(', ')})` : ''}`);
+    console.log(
+      `today's lists: ${res.length - bad.length}/${res.length} ok${bad.length ? ` (failed: ${bad.map((r) => `${r.label} ${r.error}`).join(', ')})` : ''}`,
+    );
   }
   let failed = 0;
   for (let d = new Date(`${from}T00:00:00Z`); d <= new Date(`${to}T00:00:00Z`); d = new Date(d.getTime() + 864e5)) {
@@ -68,14 +78,23 @@ async function main(from, to) {
       const yymmdd = date.slice(2).replace(/-/g, '');
       const ymd = (days) => new Date(now.getTime() - days * 864e5).toISOString().slice(0, 10);
       const res = await Promise.all([
-        http.get(`https://hn.algolia.com/api/v1/search_by_date?tags=story&numericFilters=created_at_i>${since},created_at_i<${t},points>=${STREAMS.hn.minPoints}&hitsPerPage=1000`, { label: 'hn_algolia' }),
+        http.get(
+          `https://hn.algolia.com/api/v1/search_by_date?tags=story&numericFilters=created_at_i>${since},created_at_i<${t},points>=${STREAMS.hn.minPoints}&hitsPerPage=1000`,
+          { label: 'hn_algolia' },
+        ),
         http.get(`https://www.techmeme.com/${yymmdd}/h0900`, { label: 'techmeme_live' }),
         http.get(`https://huggingface.co/api/daily_papers?date=${ymd(0)}`, { label: 'hf_papers_today' }),
         http.get(`https://huggingface.co/api/daily_papers?date=${ymd(1)}`, { label: 'hf_papers_yesterday' }),
       ]);
-      for (const r of res.filter((x) => !x.ok)) { notes.push(`${r.label} ${r.error}`); failed++; }
+      for (const r of res.filter((x) => !x.ok)) {
+        notes.push(`${r.label} ${r.error}`);
+        failed++;
+      }
     }
-    fs.writeFileSync(path.join(dir, 'run.json'), JSON.stringify({ at: now.toISOString(), backfill: true, official_only: opt.official, lists_from: today }));
+    fs.writeFileSync(
+      path.join(dir, 'run.json'),
+      JSON.stringify({ at: now.toISOString(), backfill: true, official_only: opt.official, lists_from: today }),
+    );
     console.log(`${dir}: run time ${now.toISOString()}${notes.length ? `; failed: ${notes.join(', ')}` : ''}`);
   }
   return failed ? 2 : 0;

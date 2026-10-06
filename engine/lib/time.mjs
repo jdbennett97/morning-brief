@@ -3,9 +3,17 @@
 import { TZ, WINDOW } from '../config.mjs';
 
 function parts(date, tz) {
-  return Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short',
-  }).formatToParts(date).map((p) => [p.type, p.value]));
+  return Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      weekday: 'short',
+    })
+      .formatToParts(date)
+      .map((p) => [p.type, p.value]),
+  );
 }
 
 /** YYYY-MM-DD in the edition time zone. */
@@ -31,9 +39,20 @@ export function windowStart(now, lastPublishedAt = null, w = WINDOW) {
 }
 
 function tzOffsetMs(date, tz) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
-  }).formatToParts(date).map((x) => [x.type, x.value]));
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+      .formatToParts(date)
+      .map((x) => [x.type, x.value]),
+  );
   return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - date.getTime();
 }
 
@@ -44,7 +63,20 @@ export function zonedTimeToUtc(year, month, day, hour, minute, tz) {
   return new Date(guess - tzOffsetMs(new Date(first), tz)); // second pass settles DST edges
 }
 
-const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+const MONTHS = [
+  'january',
+  'february',
+  'march',
+  'april',
+  'may',
+  'june',
+  'july',
+  'august',
+  'september',
+  'october',
+  'november',
+  'december',
+];
 
 /** Month name or abbreviation to 1-12, or null. */
 export function monthNumber(name) {

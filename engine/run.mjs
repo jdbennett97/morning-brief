@@ -60,7 +60,11 @@ const { values: opt } = parseArgs({
 
 function recordingTime(dir) {
   for (const f of ['summary.json', 'run.json']) {
-    try { return new Date(JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).at); } catch { /* next */ }
+    try {
+      return new Date(JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).at);
+    } catch {
+      /* next */
+    }
   }
   return null;
 }
@@ -68,65 +72,102 @@ function recordingTime(dir) {
 async function main() {
   if (fs.existsSync('.env')) process.loadEnvFile('.env');
   const stages = opt['no-llm'] ? NO_LLM : STAGES;
-  for (const k of ['until', 'from']) if (opt[k] && !stages.includes(opt[k])) throw new Error(`--${k} ${opt[k]}: not a stage (${stages.join(', ')})`);
+  for (const k of ['until', 'from'])
+    if (opt[k] && !stages.includes(opt[k])) throw new Error(`--${k} ${opt[k]}: not a stage (${stages.join(', ')})`);
   const replay = Boolean(opt.replay);
   if (replay && !fs.existsSync(opt.replay)) throw new Error(`replay dir not found: ${opt.replay}`);
   const now = opt.now ? new Date(opt.now) : (replay && recordingTime(opt.replay)) || new Date();
   if (Number.isNaN(now.getTime())) throw new Error('could not determine the run time; pass --now <iso>');
   const edition = editionDate(now);
-  let outDir = opt.out ?? path.join('out', 'runs', replay ? `${edition}-replay-${path.basename(path.resolve(opt.replay))}` : edition);
-  if (opt.from && !fs.existsSync(outDir)) throw new Error(`--from needs the earlier run's folder: ${outDir} not found (pass --out)`);
+  let outDir =
+    opt.out ??
+    path.join('out', 'runs', replay ? `${edition}-replay-${path.basename(path.resolve(opt.replay))}` : edition);
+  if (opt.from && !fs.existsSync(outDir))
+    throw new Error(`--from needs the earlier run's folder: ${outDir} not found (pass --out)`);
   // Another live run of the same edition gets its own folder: the earlier run already advanced
   // state, so overwriting its outputs and recordings would lose what it found.
-  if (!replay && !opt.out && !opt.from && fs.existsSync(outDir)) outDir = `${outDir}-${now.toISOString().slice(11, 19).replace(/:/g, '')}`;
+  if (!replay && !opt.out && !opt.from && fs.existsSync(outDir))
+    outDir = `${outDir}-${now.toISOString().slice(11, 19).replace(/:/g, '')}`;
   fs.mkdirSync(outDir, { recursive: true });
 
   const stateDir = opt.state ?? (replay ? null : path.join('out', 'state'));
   const state = loadState(stateDir);
-  const http = createHttp({ mode: replay ? 'replay' : 'live', dir: replay ? opt.replay : path.join(outDir, 'http'), userAgent: UA, ...HTTP });
-  if (!replay && !opt.from) fs.writeFileSync(path.join(outDir, 'http', 'run.json'), JSON.stringify({ at: now.toISOString() }));
+  const http = createHttp({
+    mode: replay ? 'replay' : 'live',
+    dir: replay ? opt.replay : path.join(outDir, 'http'),
+    userAgent: UA,
+    ...HTTP,
+  });
+  if (!replay && !opt.from)
+    fs.writeFileSync(path.join(outDir, 'http', 'run.json'), JSON.stringify({ at: now.toISOString() }));
   if (opt['judge-model']) {
     LLM.maxRequestsPerRun[opt['judge-model']] ??= LLM.maxRequestsPerRun[LLM.models.judge];
     LLM.models.judge = opt['judge-model'];
   }
   if (opt['judge-effort']) {
-    if (!['low', 'medium', 'high'].includes(opt['judge-effort'])) throw new Error(`--judge-effort ${opt['judge-effort']}: use low, medium or high`);
+    if (!['low', 'medium', 'high'].includes(opt['judge-effort']))
+      throw new Error(`--judge-effort ${opt['judge-effort']}: use low, medium or high`);
     LLM.thinking.judge = opt['judge-effort'];
   }
-  const llm = opt['no-llm'] ? null : createLlm({
-    apiKey: process.env.GEMINI_API_KEY, azure: { endpoint: process.env.AZURE_OPENAI_ENDPOINT, apiKey: process.env.AZURE_OPENAI_API_KEY }, dir: path.join(outDir, 'llm'),
-  });
+  const llm = opt['no-llm']
+    ? null
+    : createLlm({
+        apiKey: process.env.GEMINI_API_KEY,
+        azure: { endpoint: process.env.AZURE_OPENAI_ENDPOINT, apiKey: process.env.AZURE_OPENAI_API_KEY },
+        dir: path.join(outDir, 'llm'),
+      });
 
   const ctx = {
-    edition, now, since: windowStart(now, null), replay, outDir, http, llm, state,
+    edition,
+    now,
+    since: windowStart(now, null),
+    replay,
+    outDir,
+    http,
+    llm,
+    state,
     profile: opt['no-llm'] ? null : loadProfile(PROFILE_PATH),
     only: opt.only ? opt.only.split(',').map((s) => s.trim()) : null,
     backupJudge: opt['backup-judge'],
   };
-  console.log(`Edition ${edition} · ${replay ? `replay of ${opt.replay}` : 'live'} · window from ${ctx.since.toISOString()}${opt.from ? ` · from ${opt.from}` : ''}`);
+  console.log(
+    `Edition ${edition} · ${replay ? `replay of ${opt.replay}` : 'live'} · window from ${ctx.since.toISOString()}${opt.from ? ` · from ${opt.from}` : ''}`,
+  );
 
   const outputs = {};
   const start = opt.from ? stages.indexOf(opt.from) : 0;
   let stopped = false;
   for (const [i, name] of stages.entries()) {
     if (name === 'report') break; // runs last, once the status is known
-    if (i < start) { outputs[name] = JSON.parse(fs.readFileSync(fileOf(outDir, name), 'utf8')); continue; }
+    if (i < start) {
+      outputs[name] = JSON.parse(fs.readFileSync(fileOf(outDir, name), 'utf8'));
+      continue;
+    }
     const stage = (await import(pathToFileURL(path.join(STAGES_DIR, `${name}.mjs`)).href)).default;
     const t0 = Date.now();
     outputs[name] = await stage.run(ctx, outputs);
     fs.writeFileSync(fileOf(outDir, name), JSON.stringify(outputs[name], null, 1));
     console.log(`  ${name}: ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-    if (opt.until === name) { stopped = true; break; }
+    if (opt.until === name) {
+      stopped = true;
+      break;
+    }
   }
 
   ctx.status = runStatus(outputs, llm?.log);
-  if (outputs.normalize) outputs.report = await (await import(pathToFileURL(path.join(STAGES_DIR, 'report.mjs')).href)).default.run(ctx, outputs);
+  if (outputs.normalize)
+    outputs.report = await (
+      await import(pathToFileURL(path.join(STAGES_DIR, 'report.mjs')).href)
+    ).default.run(ctx, outputs);
   else if (outputs.fetch) printHealth(outputs.fetch);
 
   const complete = opt['no-llm'] ? !stopped || opt.until === 'normalize' : Boolean(outputs.remember) && start === 0;
   const mayWrite = stateDir && !opt['no-state-write'] && (!replay || opt['save-state']);
   if (mayWrite && complete && ctx.status.status !== 'failed') saveState(state, stateDir);
-  else if (mayWrite) console.log(`  State not saved (${ctx.status.status === 'failed' ? 'the edition failed' : start > 0 ? 'resumed with --from' : 'the run stopped before remember'}).`);
+  else if (mayWrite)
+    console.log(
+      `  State not saved (${ctx.status.status === 'failed' ? 'the edition failed' : start > 0 ? 'resumed with --from' : 'the run stopped before remember'}).`,
+    );
   console.log(`Outputs in ${outDir}`);
   if (ctx.status.status === 'failed') return 3;
   return outputs.fetch?.health.some((h) => !h.ok) ? 2 : 0;
@@ -135,10 +176,20 @@ async function main() {
 function printHealth(fetch) {
   console.log('\nsource      ok  parsed  emitted  ms     error / notes');
   for (const h of fetch.health) {
-    console.log(`${h.source.padEnd(11)} ${h.ok ? 'ok ' : 'NO '} ${String(h.parsed).padStart(6)}  ${String(h.emitted).padStart(7)}  ${String(h.ms).padStart(5)}  ${h.error ?? h.notes.join('; ')}`);
+    console.log(
+      `${h.source.padEnd(11)} ${h.ok ? 'ok ' : 'NO '} ${String(h.parsed).padStart(6)}  ${String(h.emitted).padStart(7)}  ${String(h.ms).padStart(5)}  ${h.error ?? h.notes.join('; ')}`,
+    );
   }
   for (const n of fetch.notices) console.log(`  [${n.level}] ${n.text}`);
 }
 
 // exitCode rather than process.exit(): exiting with open fetch connections trips a libuv assertion on Windows.
-main().then((code) => { process.exitCode = code; }, (e) => { console.error(e); process.exitCode = 1; });
+main().then(
+  (code) => {
+    process.exitCode = code;
+  },
+  (e) => {
+    console.error(e);
+    process.exitCode = 1;
+  },
+);

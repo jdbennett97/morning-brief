@@ -26,10 +26,12 @@ function links(html) {
 /** The issue as text, each kept link marked " [n]" after its anchor text. */
 export function issueText(html, linkList) {
   const index = new Map(linkList.map((u, i) => [u, i + 1]));
-  return htmlToText(String(html ?? '').replace(/<a\s[^>]*?href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (m, href, inner) => {
-    const n = index.get(decodeEntities(href));
-    return n ? `${inner} [${n}]` : inner;
-  }));
+  return htmlToText(
+    String(html ?? '').replace(/<a\s[^>]*?href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (m, href, inner) => {
+      const n = index.get(decodeEntities(href));
+      return n ? `${inner} [${n}]` : inner;
+    }),
+  );
 }
 
 export default {
@@ -55,14 +57,25 @@ export default {
         published_at: e.published,
         engagement: {},
         extra: {
-          needs_extraction: true, chars: html.length, links: all, x_links: all.filter((u) => /^https?:\/\/(x|twitter)\.com\//.test(u)).length,
+          needs_extraction: true,
+          chars: html.length,
+          links: all,
+          x_links: all.filter((u) => /^https?:\/\/(x|twitter)\.com\//.test(u)).length,
           text: truncate(issueText(html, all), ctx.conf.maxIssueChars),
         },
       };
     });
-    const newest = issues.map((e) => new Date(e.published)).filter((d) => !Number.isNaN(d.getTime())).sort((a, b) => b - a)[0];
+    const newest = issues
+      .map((e) => new Date(e.published))
+      .filter((d) => !Number.isNaN(d.getTime()))
+      .sort((a, b) => b - a)[0];
     // parsed counts issues only: if "[AINews]" issues vanish from the feed (a move, a renamed
     // title), the stream fails as empty_parse instead of staying ok on podcasts and essays.
-    return { items, parsed: issues.length, newest_entry_at: newest?.toISOString() ?? null, notes: [`${issues.length} [AINews] issues in the feed, ${recent.length} in the window`] };
+    return {
+      items,
+      parsed: issues.length,
+      newest_entry_at: newest?.toISOString() ?? null,
+      notes: [`${issues.length} [AINews] issues in the feed, ${recent.length} in the window`],
+    };
   },
 };

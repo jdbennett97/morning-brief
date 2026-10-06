@@ -26,9 +26,14 @@ export function fakeHttp(bodies) {
       const b = bodies[label];
       if (b === undefined) return { ok: false, status: null, body: null, json: null, error: 'replay_miss', label };
       const { status = 200, body } = typeof b === 'string' ? { body: b } : b;
-      if (status < 200 || status >= 300) return { ok: false, status, body: null, json: null, error: `HTTP ${status}`, label };
+      if (status < 200 || status >= 300)
+        return { ok: false, status, body: null, json: null, error: `HTTP ${status}`, label };
       if (as === 'json') {
-        try { return { ok: true, status, body, json: JSON.parse(body), error: null, label }; } catch (e) { return { ok: false, status, body: null, json: null, error: `bad_json: ${e.message}`, label }; }
+        try {
+          return { ok: true, status, body, json: JSON.parse(body), error: null, label };
+        } catch (e) {
+          return { ok: false, status, body: null, json: null, error: `bad_json: ${e.message}`, label };
+        }
       }
       return { ok: true, status, body, json: null, error: null, label };
     },
@@ -43,31 +48,61 @@ export function fakeLlm(handler) {
   const log = [];
   const requests = [];
   return {
-    log, requests, totals: {},
+    log,
+    requests,
+    totals: {},
     async call(req) {
       requests.push(req);
-      const entry = { stage: req.stage, model: req.role, ms: 0, attempts: 1, input_tokens: 0, output_tokens: 0, thinking_tokens: 0, finish: 'STOP', model_version: 'fake', error: null, paid_cost_usd: null };
+      const entry = {
+        stage: req.stage,
+        model: req.role,
+        ms: 0,
+        attempts: 1,
+        input_tokens: 0,
+        output_tokens: 0,
+        thinking_tokens: 0,
+        finish: 'STOP',
+        model_version: 'fake',
+        error: null,
+        paid_cost_usd: null,
+      };
       log.push(entry);
       const r = await handler(req);
-      if (r?.error) { entry.error = r.error; return { ok: false, json: null, error: r.error, entry }; }
+      if (r?.error) {
+        entry.error = r.error;
+        return { ok: false, json: null, error: r.error, entry };
+      }
       return { ok: true, json: r, error: null, entry };
     },
   };
 }
 
 /** Run an adapter with a fake ctx; returns its output with items validated by makeItem. */
-export async function runAdapter(adapter, { stream, bodies, now, since, weekend = false, state = loadState(null), conf }) {
+export async function runAdapter(
+  adapter,
+  { stream, bodies, now, since, weekend = false, state = loadState(null), conf },
+) {
   const notices = [];
   const http = fakeHttp(bodies);
   const nowDate = new Date(now);
   const ctx = {
-    edition: nowDate.toISOString().slice(0, 10), now: nowDate,
+    edition: nowDate.toISOString().slice(0, 10),
+    now: nowDate,
     since: since ? new Date(since) : new Date(nowDate - 36 * 3600e3),
-    replay: true, weekend, conf: conf ?? STREAMS[stream], vendors: VENDORS, repackRe: REPACK_RE,
-    bootstrapHours: BOOTSTRAP_HOURS, http, seen: (key) => openSeen(state, key), deferred: state.deferred,
+    replay: true,
+    weekend,
+    conf: conf ?? STREAMS[stream],
+    vendors: VENDORS,
+    repackRe: REPACK_RE,
+    bootstrapHours: BOOTSTRAP_HOURS,
+    http,
+    seen: (key) => openSeen(state, key),
+    deferred: state.deferred,
     notice: (level, code, text) => notices.push({ level, code, text }),
   };
   const out = await adapter.fetch(ctx);
-  const items = (out.items ?? []).map((it) => makeItem({ first_seen_at: nowDate.toISOString(), source: stream, family: ctx.conf.family, ...it }));
+  const items = (out.items ?? []).map((it) =>
+    makeItem({ first_seen_at: nowDate.toISOString(), source: stream, family: ctx.conf.family, ...it }),
+  );
   return { ...out, items, notices, requests: http.log, state };
 }

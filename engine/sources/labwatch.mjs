@@ -28,13 +28,15 @@ function ownDate(e) {
 
 /** Markdown to one line of plain text: links to their text, no emphasis/code marks or bullets. */
 export function mdText(s) {
-  return stripHtml(String(s ?? '')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/^\s*[-*]\s+/gm, '')
-    .replace(/\\([*_`])/g, (_, c) => String.fromCharCode(0xe000 + '*_`'.indexOf(c))) // escaped marks are literal: hide them
-    .replace(/\*\*|__|`|(?<!\w)[*_]|[*_](?!\w)/g, '') // emphasis and code marks, not underscores inside words
-    .replace(/[-]/g, (c) => '*_`'[c.charCodeAt(0) - 0xe000]));
+  return stripHtml(
+    String(s ?? '')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/^\s*[-*]\s+/gm, '')
+      .replace(/\\([*_`])/g, (_, c) => String.fromCharCode(0xe000 + '*_`'.indexOf(c))) // escaped marks are literal: hide them
+      .replace(/\*\*|__|`|(?<!\w)[*_]|[*_](?!\w)/g, '') // emphasis and code marks, not underscores inside words
+      .replace(/[-]/g, (c) => '*_`'[c.charCodeAt(0) - 0xe000]),
+  );
 }
 
 function firstSentence(s, max = 200) {
@@ -66,10 +68,12 @@ export function headingDate(text, contextYear = null) {
 }
 
 function headings(lines) {
-  return lines.map((l, i) => {
-    const m = /^(#{1,6})\s+(.*)$/.exec(l);
-    return m ? { i, level: m[1].length, text: m[2].trim() } : null;
-  }).filter(Boolean);
+  return lines
+    .map((l, i) => {
+      const m = /^(#{1,6})\s+(.*)$/.exec(l);
+      return m ? { i, level: m[1].length, text: m[2].trim() } : null;
+    })
+    .filter(Boolean);
 }
 
 // ---- per-format parsers: text -> [{ key, title, text, date, url?, modelIds }] --------------
@@ -92,13 +96,19 @@ export function parseMdEntries(md, level, now = new Date()) {
     if (h.level !== level) return;
     const end = hs.slice(n + 1).find((x) => x.level <= level)?.i ?? lines.length;
     const parent = [...hs.slice(0, n)].reverse().find((x) => x.level < level)?.text ?? '';
-    const body = lines.slice(h.i + 1, end).join('\n').trim();
+    const body = lines
+      .slice(h.i + 1, end)
+      .join('\n')
+      .trim();
     const year = (/\b(\d{4})\b/.exec(parent) ?? [])[1] ?? null;
     const date = headingDate(h.text, year);
     const month = date ? null : monthStart(parent, now); // xAI: entries under "## September"
     // "Feature · Model: gpt-6-sol · API: …" tag lines carry model ids but make poor titles.
     const isTagLine = (l) => /·/.test(l) || /^(Feature|Update|Fix|Deprecation|Retirement|Model|API)$/.test(l.trim());
-    const prose = body.split('\n').filter((l) => l.trim() && !isTagLine(l)).join(' ');
+    const prose = body
+      .split('\n')
+      .filter((l) => l.trim() && !isTagLine(l))
+      .join(' ');
     out.push({
       key: sha(`${parent}|${h.text}|${body.slice(0, 200)}`),
       title: date ? firstSentence(prose || h.text) : truncate(`${mdText(h.text)}: ${firstSentence(prose)}`, 220),
@@ -127,24 +137,34 @@ export function parseMdDateBullets(md, level) {
     }
     const chunks = bullets.length ? bullets : [lines.slice(h.i + 1, end).join('\n')];
     for (const c of chunks.filter((x) => x.trim())) {
-      out.push({ key: sha(`${h.text}|${c.slice(0, 200)}`), title: firstSentence(c), text: mdText(c), date, modelIds: modelIdsIn(c) });
+      out.push({
+        key: sha(`${h.text}|${c.slice(0, 200)}`),
+        title: firstSentence(c),
+        text: mdText(c),
+        date,
+        modelIds: modelIdsIn(c),
+      });
     }
   });
   return out;
 }
 
 export function parseZaiUpdates(md) {
-  return [...String(md).matchAll(/<Update\s+label="([^"]+)"\s+description="([^"]*)"\s*>([\s\S]*?)<\/Update>/g)].map((m) => {
-    const name = m[2].trim();
-    const d = /^(\d{4}-\d{2}-\d{2})$/.exec(m[1].trim());
-    return {
-      key: sha(`${m[1]}|${name}|${m[3].slice(0, 200)}`),
-      title: truncate(`${name}: ${firstSentence(m[3])}`, 220),
-      text: mdText(m[3]),
-      date: d ? new Date(`${d[1]}T00:00:00Z`).toISOString() : null,
-      modelIds: [...new Set([name.toLowerCase().replace(/\s+/g, '-'), ...modelIdsIn(m[3])])].filter((x) => /\d/.test(x)),
-    };
-  });
+  return [...String(md).matchAll(/<Update\s+label="([^"]+)"\s+description="([^"]*)"\s*>([\s\S]*?)<\/Update>/g)].map(
+    (m) => {
+      const name = m[2].trim();
+      const d = /^(\d{4}-\d{2}-\d{2})$/.exec(m[1].trim());
+      return {
+        key: sha(`${m[1]}|${name}|${m[3].slice(0, 200)}`),
+        title: truncate(`${name}: ${firstSentence(m[3])}`, 220),
+        text: mdText(m[3]),
+        date: d ? new Date(`${d[1]}T00:00:00Z`).toISOString() : null,
+        modelIds: [...new Set([name.toLowerCase().replace(/\s+/g, '-'), ...modelIdsIn(m[3])])].filter((x) =>
+          /\d/.test(x),
+        ),
+      };
+    },
+  );
 }
 
 export function parseDeepseekDates(html, page) {
@@ -169,7 +189,12 @@ export function parseDeepseekDates(html, page) {
       text: truncate(stripHtml(body), 600),
       date,
       url: anchor ? `${page}#${anchor}` : page,
-      modelIds: [...new Set([/\d/.test(name) ? name.toLowerCase().replace(/\s+/g, '-') : null, ...modelIdsIn(decodeEntities(body))])].filter(Boolean),
+      modelIds: [
+        ...new Set([
+          /\d/.test(name) ? name.toLowerCase().replace(/\s+/g, '-') : null,
+          ...modelIdsIn(decodeEntities(body)),
+        ]),
+      ].filter(Boolean),
     });
   });
   return out;
@@ -182,24 +207,45 @@ async function readFeed(ctx, feed) {
   if (!res.ok) return { error: res.error, entries: [] };
   try {
     switch (feed.parse ?? feed.type) {
-      case 'md-entries': return { entries: parseMdEntries(res.body, feed.level, ctx.now) };
-      case 'md-date-bullets': return { entries: parseMdDateBullets(res.body, feed.level) };
-      case 'zai-updates': return { entries: parseZaiUpdates(res.body) };
-      case 'deepseek-dates': return { entries: parseDeepseekDates(res.body, feed.page) };
+      case 'md-entries':
+        return { entries: parseMdEntries(res.body, feed.level, ctx.now) };
+      case 'md-date-bullets':
+        return { entries: parseMdDateBullets(res.body, feed.level) };
+      case 'zai-updates':
+        return { entries: parseZaiUpdates(res.body) };
+      case 'deepseek-dates':
+        return { entries: parseDeepseekDates(res.body, feed.page) };
       case 'rss':
         return {
-          entries: parseFeed(res.body).filter((e) => e.link && e.title).map((e) => ({
-            key: e.id ?? e.link, title: e.title, text: stripHtml(e.summary ?? ''), url: e.link,
-            date: e.published ? new Date(e.published).toISOString() : null, modelIds: [], kind: 'lab_post',
-          })),
+          entries: parseFeed(res.body)
+            .filter((e) => e.link && e.title)
+            .map((e) => ({
+              key: e.id ?? e.link,
+              title: e.title,
+              text: stripHtml(e.summary ?? ''),
+              url: e.link,
+              date: e.published ? new Date(e.published).toISOString() : null,
+              modelIds: [],
+              kind: 'lab_post',
+            })),
         };
       case 'sitemap':
         return {
-          entries: parseSitemap(res.body).filter((u) => u.loc && !u.index && !(feed.skip && feed.skip.test(new URL(u.loc).pathname))).map((u) => ({
-            key: u.loc, title: null, text: '', url: u.loc, date: null, lastmod: u.lastmod ? new Date(u.lastmod).toISOString() : null, modelIds: [], kind: 'lab_post',
-          })),
+          entries: parseSitemap(res.body)
+            .filter((u) => u.loc && !u.index && !(feed.skip && feed.skip.test(new URL(u.loc).pathname)))
+            .map((u) => ({
+              key: u.loc,
+              title: null,
+              text: '',
+              url: u.loc,
+              date: null,
+              lastmod: u.lastmod ? new Date(u.lastmod).toISOString() : null,
+              modelIds: [],
+              kind: 'lab_post',
+            })),
         };
-      default: throw new Error(`unknown parse ${feed.parse ?? feed.type}`);
+      default:
+        throw new Error(`unknown parse ${feed.parse ?? feed.type}`);
     }
   } catch (e) {
     return { error: `parse: ${e.message}`, entries: [] };
@@ -209,7 +255,12 @@ async function readFeed(ctx, feed) {
 /** Title for a new sitemap URL: the page's <title> when fetched, else its slug in words. */
 async function pageTitle(ctx, feed, url) {
   const res = await ctx.http.get(url, { label: `lab_${feed.id}_title_${sha(url, 8)}`, optional: true });
-  const t = res.ok ? stripHtml((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(res.body) ?? [])[1] ?? '').replace(/\s*[|\\-]\s*Anthropic\s*$/i, '') : '';
+  const t = res.ok
+    ? stripHtml((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(res.body) ?? [])[1] ?? '').replace(
+        /\s*[|\\-]\s*Anthropic\s*$/i,
+        '',
+      )
+    : '';
   if (t) return t;
   const slug = new URL(url).pathname.split('/').filter(Boolean).pop() ?? url;
   return slug.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
@@ -227,10 +278,20 @@ export default {
     const titles = []; // every dated entry up to now, so select can tell when a model was first named (§3.6)
     for (const [n, feed] of ctx.conf.feeds.entries()) {
       const { entries, error } = results[n];
-      const sf = { id: feed.id, ok: !error && entries.length > 0, error: error ?? (entries.length ? null : 'empty_parse'), parsed: entries.length, emitted: 0, newest_entry_at: null, maxStalenessDays: feed.maxStalenessDays };
+      const sf = {
+        id: feed.id,
+        ok: !error && entries.length > 0,
+        error: error ?? (entries.length ? null : 'empty_parse'),
+        parsed: entries.length,
+        emitted: 0,
+        newest_entry_at: null,
+        maxStalenessDays: feed.maxStalenessDays,
+      };
       subfeeds.push(sf);
       if (!entries.length) continue;
-      for (const e of entries) if (e.date && e.title && new Date(e.date) <= ctx.now) titles.push({ text: [e.title, ...e.modelIds].join(' '), at: e.date, feed: feed.id });
+      for (const e of entries)
+        if (e.date && e.title && new Date(e.date) <= ctx.now)
+          titles.push({ text: [e.title, ...e.modelIds].join(' '), at: e.date, feed: feed.id });
       const when = (e) => e.date ?? e.month ?? e.lastmod;
       const dates = entries.map(when).filter(Boolean).sort();
       sf.newest_entry_at = dates.at(-1) ?? null;
@@ -246,7 +307,8 @@ export default {
       }
       fresh.sort((a, b) => String(when(b) ?? '').localeCompare(String(when(a) ?? '')));
       const take = fresh.slice(0, ctx.conf.maxNewPerFeed);
-      if (fresh.length > take.length) notes.push(`${feed.id}: ${fresh.length} new entries; ${fresh.length - take.length} held for the next run`);
+      if (fresh.length > take.length)
+        notes.push(`${feed.id}: ${fresh.length} new entries; ${fresh.length - take.length} held for the next run`);
       const held = new Set(fresh.slice(take.length).map((e) => e.key));
       // Record everything as seen except entries held back by the cap (they come out next run).
       for (const e of entries) if (!held.has(e.key)) seen.add(e.key);
@@ -266,13 +328,28 @@ export default {
           published_at: e.date,
           model_ids: e.modelIds,
           // Changelog entries share one page (anchors are dropped when URLs are canonicalized).
-          extra: { feed: feed.id, lastmod: e.lastmod ?? null, month: e.month ?? null, shared_page: feed.type === 'markdown' || feed.type === 'html' },
+          extra: {
+            feed: feed.id,
+            lastmod: e.lastmod ?? null,
+            month: e.month ?? null,
+            shared_page: feed.type === 'markdown' || feed.type === 'html',
+          },
         });
         sf.emitted++;
       }
     }
     const boot = subfeeds.filter((s) => s.bootstrap);
-    if (boot.length) notes.push(`bootstrap for ${boot.length} feeds (${boot.reduce((s, f) => s + f.parsed, 0)} entries recorded); only entries dated in the last ${ctx.bootstrapHours} h are emitted`);
-    return { items, parsed: subfeeds.reduce((s, f) => s + f.parsed, 0), newest_entry_at: null, subfeeds, notes, titles };
+    if (boot.length)
+      notes.push(
+        `bootstrap for ${boot.length} feeds (${boot.reduce((s, f) => s + f.parsed, 0)} entries recorded); only entries dated in the last ${ctx.bootstrapHours} h are emitted`,
+      );
+    return {
+      items,
+      parsed: subfeeds.reduce((s, f) => s + f.parsed, 0),
+      newest_entry_at: null,
+      subfeeds,
+      notes,
+      titles,
+    };
   },
 };

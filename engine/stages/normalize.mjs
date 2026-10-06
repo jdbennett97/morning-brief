@@ -5,15 +5,26 @@
 // only does the merges that are certain, plus grouping same-run releases by model family.
 
 import { STREAMS } from '../config.mjs';
-import { canon, isListingPage, modelFamily, modelNameIn, modelSlugFromUrl, normModel, urlIdKeys } from '../lib/canon.mjs';
+import {
+  canon,
+  isListingPage,
+  modelFamily,
+  modelNameIn,
+  modelSlugFromUrl,
+  normModel,
+  urlIdKeys,
+} from '../lib/canon.mjs';
 
 const MAX_UNIT = 40; // a key that would build a bigger unit is skipped and logged
 const MODEL_BEARING = new Set(['openrouter', 'hf_orgs', 'labwatch']);
 
 /** HF papers: keep upvotes >= minUpvotes or also on alphaXiv, at most `max`, by upvotes (§4 stream 4). */
 export function cutPapers(items, conf = STREAMS.hf_papers) {
-  const onAlphaxiv = new Set(items.filter((i) => i.source === 'alphaxiv' && i.extra.arxiv_id).map((i) => i.extra.arxiv_id));
-  const papers = items.filter((i) => i.source === 'hf_papers')
+  const onAlphaxiv = new Set(
+    items.filter((i) => i.source === 'alphaxiv' && i.extra.arxiv_id).map((i) => i.extra.arxiv_id),
+  );
+  const papers = items
+    .filter((i) => i.source === 'hf_papers')
     .sort((a, b) => (b.engagement.upvotes ?? 0) - (a.engagement.upvotes ?? 0));
   const keep = new Set();
   const dropped = [];
@@ -44,7 +55,8 @@ export function keysFor(item) {
   }
   if (item.extra?.arxiv_id) keys.add(`arxiv:${item.extra.arxiv_id}`);
   if (item.source === 'openrouter') keys.add(item.id); // or:{model id}
-  if (item.family === 'official') { // model ids become keys only from official items
+  if (item.family === 'official') {
+    // model ids become keys only from official items
     const ids = [...(item.model_ids ?? [])];
     // A lab post names its model in a short URL slug or title ("Introducing GPT-6 Sol and Luna").
     if (item.official_kind === 'lab_post') ids.push(modelSlugFromUrl(canon(item.url)), modelNameIn(item.title));
@@ -62,8 +74,18 @@ export function keysFor(item) {
 function unionFind(n) {
   const parent = Array.from({ length: n }, (_, i) => i);
   const size = Array(n).fill(1);
-  const find = (x) => { while (parent[x] !== x) x = parent[x] = parent[parent[x]]; return x; };
-  const union = (a, b) => { const ra = find(a); const rb = find(b); if (ra !== rb) { parent[rb] = ra; size[ra] += size[rb]; } };
+  const find = (x) => {
+    while (parent[x] !== x) x = parent[x] = parent[parent[x]];
+    return x;
+  };
+  const union = (a, b) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) {
+      parent[rb] = ra;
+      size[ra] += size[rb];
+    }
+  };
   /** Union all of `idx` unless the result would exceed `max` items; returns the would-be size. */
   const unionAll = (idx, max) => {
     const roots = [...new Set(idx.map(find))];
@@ -78,10 +100,15 @@ const TITLE_RANK = { official: 0, coverage: 1, community: 2, research: 3, social
 
 function summarize(members) {
   const official = members.filter((m) => m.family === 'official');
-  const best = [...members].sort((a, b) => TITLE_RANK[a.family] - TITLE_RANK[b.family] || (b.engagement.points ?? 0) - (a.engagement.points ?? 0))[0];
+  const best = [...members].sort(
+    (a, b) => TITLE_RANK[a.family] - TITLE_RANK[b.family] || (b.engagement.points ?? 0) - (a.engagement.points ?? 0),
+  )[0];
   const max = (f) => Math.max(0, ...members.map(f).filter((v) => Number.isFinite(v)));
   const ranks = members.filter((m) => m.source === 'reddit').map((m) => m.engagement.rank);
-  const dates = members.map((m) => m.published_at).filter(Boolean).sort();
+  const dates = members
+    .map((m) => m.published_at)
+    .filter(Boolean)
+    .sort();
   return {
     title: best.title,
     url: best.url,
@@ -133,12 +160,18 @@ export function normalize(inputItems, conf = STREAMS.hf_papers) {
   const byFamily = new Map();
   items.forEach((it, i) => {
     if (it.family !== 'official' || !MODEL_BEARING.has(it.source)) return;
-    for (const fam of families[i]) (byFamily.get(`${it.vendor}|${fam}`) ?? byFamily.set(`${it.vendor}|${fam}`, []).get(`${it.vendor}|${fam}`)).push(i);
+    for (const fam of families[i])
+      (byFamily.get(`${it.vendor}|${fam}`) ?? byFamily.set(`${it.vendor}|${fam}`, []).get(`${it.vendor}|${fam}`)).push(
+        i,
+      );
   });
   for (const [key, idx] of byFamily) merge(`family:${key}`, idx);
 
   const groups = new Map();
-  items.forEach((_, i) => { const r = uf.find(i); (groups.get(r) ?? groups.set(r, []).get(r)).push(i); });
+  items.forEach((_, i) => {
+    const r = uf.find(i);
+    (groups.get(r) ?? groups.set(r, []).get(r)).push(i);
+  });
   const units = [...groups.values()].map((idx) => {
     const members = idx.map((i) => items[i]);
     return {
@@ -150,7 +183,9 @@ export function normalize(inputItems, conf = STREAMS.hf_papers) {
     };
   });
   units.sort((a, b) => b.families.length - a.families.length || b.size - a.size || a.title.localeCompare(b.title));
-  units.forEach((u, i) => { u.uid = `u${i + 1}`; });
+  units.forEach((u, i) => {
+    u.uid = `u${i + 1}`;
+  });
 
   return {
     items,

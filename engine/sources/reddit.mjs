@@ -21,25 +21,34 @@ export default {
   name: 'reddit',
   async fetch(ctx) {
     const sub = ctx.conf.subreddit;
-    const res = await ctx.http.get(`https://www.reddit.com/r/${sub}/top/.rss?t=day`, { label: `reddit_${sub.toLowerCase()}` });
+    const res = await ctx.http.get(`https://www.reddit.com/r/${sub}/top/.rss?t=day`, {
+      label: `reddit_${sub.toLowerCase()}`,
+    });
     if (!res.ok) return { items: [], parsed: 0 };
     const entries = parseFeed(res.body);
-    const items = entries.filter((e) => e.link && e.title).map((e, i) => {
-      const postId = String(e.id ?? '').replace(/^t3_/, '');
-      const target = linkTarget(e.content);
-      const external = target && !REDDIT_HOST.test(new URL(target).hostname) ? target : null;
-      return {
-        id: `reddit:${postId || e.link}`,
-        title: e.title,
-        url: external ?? e.link,
-        discussion_url: e.link,
-        snippet: bodyText(e.content) || null,
-        published_at: e.published ?? e.updated,
-        engagement: { rank: i + 1 },
-        extra: { reddit_id: postId, subreddit: sub, link_post: Boolean(external) },
-      };
-    });
-    const newest = entries.map((e) => e.published ?? e.updated).filter(Boolean).sort().at(-1) ?? null;
+    const items = entries
+      .filter((e) => e.link && e.title)
+      .map((e, i) => {
+        const postId = String(e.id ?? '').replace(/^t3_/, '');
+        const target = linkTarget(e.content);
+        const external = target && !REDDIT_HOST.test(new URL(target).hostname) ? target : null;
+        return {
+          id: `reddit:${postId || e.link}`,
+          title: e.title,
+          url: external ?? e.link,
+          discussion_url: e.link,
+          snippet: bodyText(e.content) || null,
+          published_at: e.published ?? e.updated,
+          engagement: { rank: i + 1 },
+          extra: { reddit_id: postId, subreddit: sub, link_post: Boolean(external) },
+        };
+      });
+    const newest =
+      entries
+        .map((e) => e.published ?? e.updated)
+        .filter(Boolean)
+        .sort()
+        .at(-1) ?? null;
     return { items, parsed: entries.length, newest_entry_at: newest };
   },
 };

@@ -62,6 +62,7 @@ export function parseFeed(xml) {
 export function parseSitemap(xml) {
   const doc = parser.parse(xml);
   if (doc.urlset) return (doc.urlset.url ?? []).map((u) => ({ loc: text(u.loc), lastmod: text(u.lastmod) }));
-  if (doc.sitemapindex) return (doc.sitemapindex.sitemap ?? []).map((s) => ({ loc: text(s.loc), lastmod: text(s.lastmod), index: true }));
+  if (doc.sitemapindex)
+    return (doc.sitemapindex.sitemap ?? []).map((s) => ({ loc: text(s.loc), lastmod: text(s.lastmod), index: true }));
   throw new Error('not a sitemap');
 }

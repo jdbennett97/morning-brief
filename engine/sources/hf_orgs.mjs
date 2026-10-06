@@ -26,13 +26,23 @@ export function cleanReadme(md) {
   const lines = text.split(/\r?\n/);
   const tableStart = lines.findIndex((l) => /^\s*\|.*\|\s*$/.test(l));
   const table = [];
-  if (tableStart >= 0) for (let i = tableStart; i < lines.length && /^\s*\|/.test(lines[i]); i++) table.push(lines[i].trim());
-  const prose = lines.filter((l, i) => !(tableStart >= 0 && i >= tableStart && i < tableStart + table.length) && !/^\s*\|/.test(l))
-    .map((l) => l.replace(/^#+\s*/, '').replace(/[*_`]/g, '').trim())
+  if (tableStart >= 0)
+    for (let i = tableStart; i < lines.length && /^\s*\|/.test(lines[i]); i++) table.push(lines[i].trim());
+  const prose = lines
+    .filter((l, i) => !(tableStart >= 0 && i >= tableStart && i < tableStart + table.length) && !/^\s*\|/.test(l))
+    .map((l) =>
+      l
+        .replace(/^#+\s*/, '')
+        .replace(/[*_`]/g, '')
+        .trim(),
+    )
     .filter(Boolean)
     .join(' ');
   const intro = truncate(stripHtml(prose), 1200) ?? '';
-  const bench = table.filter((l) => !/^\|[\s:|-]+\|$/.test(l)).slice(0, 12).join(' / ');
+  const bench = table
+    .filter((l) => !/^\|[\s:|-]+\|$/.test(l))
+    .slice(0, 12)
+    .join(' / ');
   return truncate([intro, bench && `Table: ${bench}`].filter(Boolean).join(' '), 2000) || null;
 }
 
@@ -47,7 +57,9 @@ const WEIGHT_TAGS = new Set(['safetensors', 'gguf', 'pytorch', 'onnx', 'diffuser
 export function repoFacts(m) {
   const tags = m.tags ?? [];
   const org = m.id.split('/')[0].toLowerCase();
-  const base = tags.map((t) => /^base_model:(finetune|quantized|adapter|merge):(.+)$/.exec(t)).find((x) => x && x[2].split('/')[0].toLowerCase() !== org);
+  const base = tags
+    .map((t) => /^base_model:(finetune|quantized|adapter|merge):(.+)$/.exec(t))
+    .find((x) => x && x[2].split('/')[0].toLowerCase() !== org);
   return {
     has_weights: Boolean(m.pipeline_tag || m.library_name || tags.some((t) => WEIGHT_TAGS.has(t))),
     derived_from: base ? `${base[1]} of ${base[2]}` : null,
@@ -58,8 +70,14 @@ export default {
   name: 'hf_orgs',
   async fetch(ctx) {
     const orgs = orgsOf(ctx.vendors);
-    const lists = await Promise.all(orgs.map(({ org }) =>
-      ctx.http.get(`https://huggingface.co/api/models?author=${org}&sort=createdAt&direction=-1&limit=${ctx.conf.limit}`, { label: `hf_org_${org}`, as: 'json' })));
+    const lists = await Promise.all(
+      orgs.map(({ org }) =>
+        ctx.http.get(
+          `https://huggingface.co/api/models?author=${org}&sort=createdAt&direction=-1&limit=${ctx.conf.limit}`,
+          { label: `hf_org_${org}`, as: 'json' },
+        ),
+      ),
+    );
     const recentCut = ctx.now.getTime() - ctx.bootstrapHours * 3600e3;
     const notes = [];
     const fresh = [];
@@ -83,7 +101,10 @@ export default {
         // A full list shifts when a listed repo is deleted or made private, pulling in older repos
         // at its tail. An unseen repo older than every seen one in the list is such a slide-in.
         // (A repo made public today sits inside the list's range, so it's still caught.)
-        const oldestSeen = repos.filter((m) => seen.has(m.id) && m.createdAt).map((m) => m.createdAt).sort()[0];
+        const oldestSeen = repos
+          .filter((m) => seen.has(m.id) && m.createdAt)
+          .map((m) => m.createdAt)
+          .sort()[0];
         if (oldestSeen) add = add.filter((m) => !(m.createdAt < oldestSeen));
       }
       for (const m of res.json) if (m.id) seen.add(m.id); // repacks too, so they never resurface
@@ -93,14 +114,30 @@ export default {
       }
       fresh.push(...add.map((m) => ({ m, org, vendor })));
     });
-    if (bootstrapped) notes.push(`bootstrap for ${bootstrapped} orgs: only repos created in the last ${ctx.bootstrapHours} h are emitted`);
+    if (bootstrapped)
+      notes.push(
+        `bootstrap for ${bootstrapped} orgs: only repos created in the last ${ctx.bootstrapHours} h are emitted`,
+      );
 
-    const readmes = await Promise.all(fresh.map(({ m }) =>
-      ctx.http.get(`https://huggingface.co/${m.id}/raw/main/README.md`, { label: `hf_readme_${labelSafe(m.id)}`, optional: true })));
+    const readmes = await Promise.all(
+      fresh.map(({ m }) =>
+        ctx.http.get(`https://huggingface.co/${m.id}/raw/main/README.md`, {
+          label: `hf_readme_${labelSafe(m.id)}`,
+          optional: true,
+        }),
+      ),
+    );
     const items = fresh.map(({ m, org, vendor }, i) => {
       const facts = repoFacts(m);
       // The list's facts lead the snippet, so the judge sees a docs repo or a fine-tune for what it is.
-      const lead = [m.pipeline_tag ?? 'no task tag', m.library_name ?? (facts.has_weights ? null : 'no weights files'), `${m.downloads ?? 0} downloads`, facts.derived_from].filter(Boolean).join(' · ');
+      const lead = [
+        m.pipeline_tag ?? 'no task tag',
+        m.library_name ?? (facts.has_weights ? null : 'no weights files'),
+        `${m.downloads ?? 0} downloads`,
+        facts.derived_from,
+      ]
+        .filter(Boolean)
+        .join(' · ');
       const readme = readmes[i].ok ? cleanReadme(readmes[i].body) : null;
       return {
         id: `hf:${m.id}`,
@@ -111,7 +148,14 @@ export default {
         snippet: `[${lead}]${readme ? ` ${readme}` : ''}`,
         model_ids: [m.id],
         engagement: { likes: m.likes ?? 0, downloads: m.downloads ?? 0 },
-        extra: { org, created_at: m.createdAt ?? null, pipeline_tag: m.pipeline_tag ?? null, library_name: m.library_name ?? null, tags: (m.tags ?? []).slice(0, 30), ...facts },
+        extra: {
+          org,
+          created_at: m.createdAt ?? null,
+          pipeline_tag: m.pipeline_tag ?? null,
+          library_name: m.library_name ?? null,
+          tags: (m.tags ?? []).slice(0, 30),
+          ...facts,
+        },
       };
     });
     return { items, parsed, newest_entry_at: newest, notes, models: listed };

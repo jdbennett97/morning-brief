@@ -7,7 +7,11 @@ import { fixture, runAdapter } from '../helpers.mjs';
 const NOW = '2026-09-25T18:26:58Z';
 
 test('hn: every story becomes an item with points, comments and a discussion link', async () => {
-  const out = await runAdapter(hn, { stream: 'hn', now: NOW, bodies: { hn_algolia: fixture('hn', 'hn_algolia.json') } });
+  const out = await runAdapter(hn, {
+    stream: 'hn',
+    now: NOW,
+    bodies: { hn_algolia: fixture('hn', 'hn_algolia.json') },
+  });
   assert.equal(out.parsed, 6);
   assert.equal(out.items.length, 6);
   const first = out.items[0];
@@ -22,7 +26,11 @@ test('hn: every story becomes an item with points, comments and a discussion lin
 });
 
 test('hn: a self post (Ask HN) links to its own thread and keeps its text as the snippet', async () => {
-  const out = await runAdapter(hn, { stream: 'hn', now: NOW, bodies: { hn_algolia: fixture('hn', 'hn_algolia.json') } });
+  const out = await runAdapter(hn, {
+    stream: 'hn',
+    now: NOW,
+    bodies: { hn_algolia: fixture('hn', 'hn_algolia.json') },
+  });
   const ask = out.items.find((i) => i.id === 'hn:49840001');
   assert.equal(ask.url, 'https://news.ycombinator.com/item?id=49840001');
   assert.equal(ask.extra.self_post, true);
@@ -36,16 +44,26 @@ test('hn: an HTTP failure yields no items and parsed 0 (health flags it)', async
 });
 
 test('reddit: rank order, outside links vs self and gallery posts', async () => {
-  const out = await runAdapter(reddit, { stream: 'reddit', now: NOW, bodies: { reddit_localllama: fixture('reddit', 'reddit_localllama.xml') } });
+  const out = await runAdapter(reddit, {
+    stream: 'reddit',
+    now: NOW,
+    bodies: { reddit_localllama: fixture('reddit', 'reddit_localllama.xml') },
+  });
   assert.equal(out.parsed, 5);
-  assert.deepEqual(out.items.map((i) => i.engagement.rank), [1, 2, 3, 4, 5]);
+  assert.deepEqual(
+    out.items.map((i) => i.engagement.rank),
+    [1, 2, 3, 4, 5],
+  );
   const self = out.items[0];
   assert.equal(self.id, 'reddit:1wpdho8');
   assert.equal(self.url, 'https://www.reddit.com/r/LocalLLaMA/comments/1wpdho8/qwen_38_27b_be_like/');
   assert.equal(self.extra.link_post, false);
   const linked = out.items.find((i) => i.id === 'reddit:1wpbeb7');
   assert.equal(linked.url, 'https://mouse.dev/blog/muse-runtime-export/');
-  assert.equal(linked.discussion_url, 'https://www.reddit.com/r/LocalLLaMA/comments/1wpbeb7/meta_muse_appears_to_be_excited_to_give_away_its/');
+  assert.equal(
+    linked.discussion_url,
+    'https://www.reddit.com/r/LocalLLaMA/comments/1wpbeb7/meta_muse_appears_to_be_excited_to_give_away_its/',
+  );
   assert.equal(linked.extra.link_post, true);
   const gallery = out.items.find((i) => i.id === 'reddit:1wpkz0o');
   assert.equal(gallery.url, gallery.discussion_url, 'a gallery link is not an outside article');

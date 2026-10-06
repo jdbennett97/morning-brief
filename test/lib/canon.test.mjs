@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canon, isListingPage, modelFamily, modelNameIn, modelSlugFromUrl, normModel, urlIdKeys } from '../../engine/lib/canon.mjs';
+import {
+  canon,
+  isListingPage,
+  modelFamily,
+  modelNameIn,
+  modelSlugFromUrl,
+  normModel,
+  urlIdKeys,
+} from '../../engine/lib/canon.mjs';
 
 const CASES = [
   // [input, canonical]
@@ -33,11 +41,23 @@ const CASES = [
   ['https://example.com/search?s=llm', 'https://example.com/search?s=llm'],
   ['https://amp.theguardian.com/tech/2026/sep/25/ai', 'https://theguardian.com/tech/2026/sep/25/ai'],
   // per-share gift and access tokens, as seen in Techmeme links (9/25-9/28)
-  ['https://www.nytimes.com/2026/09/25/technology/openais-ai-us-government-websites.html?unlocked_article_code=1.D1E.Du-Q.ZNLxjZe9REPr&smid=nytcore-android-share', 'https://nytimes.com/2026/09/25/technology/openais-ai-us-government-websites.html'],
-  ['https://www.bloomberg.com/news/articles/2026-09-24/x?accessToken=eyJhbGciOi', 'https://bloomberg.com/news/articles/2026-09-24/x'],
-  ['https://www.wsj.com/tech/ai/x-164b9d05?st=6WvYkF&reflink=desktopwebshare_permalink', 'https://wsj.com/tech/ai/x-164b9d05'],
+  [
+    'https://www.nytimes.com/2026/09/25/technology/openais-ai-us-government-websites.html?unlocked_article_code=1.D1E.Du-Q.ZNLxjZe9REPr&smid=nytcore-android-share',
+    'https://nytimes.com/2026/09/25/technology/openais-ai-us-government-websites.html',
+  ],
+  [
+    'https://www.bloomberg.com/news/articles/2026-09-24/x?accessToken=eyJhbGciOi',
+    'https://bloomberg.com/news/articles/2026-09-24/x',
+  ],
+  [
+    'https://www.wsj.com/tech/ai/x-164b9d05?st=6WvYkF&reflink=desktopwebshare_permalink',
+    'https://wsj.com/tech/ai/x-164b9d05',
+  ],
   ['https://www.theverge.com/ai/1/x?view_token=abc', 'https://theverge.com/ai/1/x'],
-  ['https://www.washingtonpost.com/technology/2026/09/25/x/?pwapi_token=eyJ0&itid=gfta', 'https://washingtonpost.com/technology/2026/09/25/x'],
+  [
+    'https://www.washingtonpost.com/technology/2026/09/25/x/?pwapi_token=eyJ0&itid=gfta',
+    'https://washingtonpost.com/technology/2026/09/25/x',
+  ],
   ['https://www.ft.com/content/979ae3ac?sharetype=gift', 'https://ft.com/content/979ae3ac'],
 ];
 
@@ -65,13 +85,25 @@ test('urlIdKeys: arXiv, HF papers and repos, GitHub repo roots, HN, Reddit, X', 
   assert.deepEqual(urlIdKeys('https://alphaxiv.org/abs/2609.28654v2'), ['arxiv:2609.28654']);
   assert.deepEqual(urlIdKeys('https://alphaxiv.org/abs/2609.ai-agents-discover-reverse-transcriptases'), []);
   assert.deepEqual(urlIdKeys('https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-RL'), ['hf:xiaomimimo/mimo-v2.6-pro-rl']);
-  assert.deepEqual(urlIdKeys('https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-RL/blob/main/config.json'), ['hf:xiaomimimo/mimo-v2.6-pro-rl']);
-  assert.deepEqual(urlIdKeys('https://huggingface.co/meta-llama/Llama-5-70B/discussions/12'), [], 'a discussion thread (often a bug report) is not the release');
+  assert.deepEqual(urlIdKeys('https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-RL/blob/main/config.json'), [
+    'hf:xiaomimimo/mimo-v2.6-pro-rl',
+  ]);
+  assert.deepEqual(
+    urlIdKeys('https://huggingface.co/meta-llama/Llama-5-70B/discussions/12'),
+    [],
+    'a discussion thread (often a bug report) is not the release',
+  );
   assert.deepEqual(urlIdKeys('https://huggingface.co/datasets/org/data'), [], 'datasets are not model repos');
   assert.deepEqual(urlIdKeys('https://github.com/anthropics/claude-code'), ['gh:anthropics/claude-code']);
-  assert.deepEqual(urlIdKeys('https://github.com/anthropics/claude-code/issues/123'), [], 'only repo roots get gh: keys');
+  assert.deepEqual(
+    urlIdKeys('https://github.com/anthropics/claude-code/issues/123'),
+    [],
+    'only repo roots get gh: keys',
+  );
   assert.deepEqual(urlIdKeys('https://news.ycombinator.com/item?id=1'), ['hnitem:1']);
-  assert.deepEqual(urlIdKeys('https://reddit.com/r/LocalLLaMA/comments/1wpdho8/qwen_38_27b_be_like'), ['reddit:1wpdho8']);
+  assert.deepEqual(urlIdKeys('https://reddit.com/r/LocalLLaMA/comments/1wpdho8/qwen_38_27b_be_like'), [
+    'reddit:1wpdho8',
+  ]);
   assert.deepEqual(urlIdKeys('https://redd.it/1wpdho8'), ['reddit:1wpdho8']);
   assert.deepEqual(urlIdKeys('https://x.com/i/status/42'), ['x:42']);
 });
@@ -98,7 +130,8 @@ test('modelFamily: tiers and sizes of one release share a family; different line
   assert.equal(modelFamily('qwen-image-2.1'), 'qwen-image-2-1');
   assert.equal(modelFamily('ai-transparency'), null);
   // sizes are not versions (9/28 HF lists: Qwen3.5-0.8B and Qwen3.5-2B, one release)
-  for (const id of ['Qwen/Qwen3.8-0.6B', 'Qwen/Qwen3.8-1.7B', 'Qwen/Qwen3.8-27B', 'Qwen/Qwen3.8-235B-A22B']) assert.equal(modelFamily(id), 'qwen3-8', id);
+  for (const id of ['Qwen/Qwen3.8-0.6B', 'Qwen/Qwen3.8-1.7B', 'Qwen/Qwen3.8-27B', 'Qwen/Qwen3.8-235B-A22B'])
+    assert.equal(modelFamily(id), 'qwen3-8', id);
   assert.equal(modelFamily('openai/gpt-oss-20b'), 'gpt-oss');
   assert.equal(modelFamily('openai/gpt-oss-120b'), 'gpt-oss');
   assert.equal(modelFamily('meta-llama/Llama-3.1-8B-Instruct'), 'llama-3-1');

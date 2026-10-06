@@ -30,17 +30,40 @@ const MEMBERS_MAX = 6;
 const TEST_DAYS = ['2026-09-26', '2026-10-02'];
 const splitOf = (day) => (day >= TEST_DAYS[0] && day <= TEST_DAYS[1] ? 'test' : 'tune');
 const X_HANDLE = /^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/([^/?#]+)\/status/;
-const whereOf = (m) => { const h = X_HANDLE.exec(m.url ?? ''); return h && h[1] !== 'i' ? `x.com/${h[1]}` : m.domain; };
+const whereOf = (m) => {
+  const h = X_HANDLE.exec(m.url ?? '');
+  return h && h[1] !== 'i' ? `x.com/${h[1]}` : m.domain;
+};
 const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 
 /** A story as the labeling page shows it: no scores, no placement. */
 function blindStory(sid, s) {
-  const members = s.members.slice(0, MEMBERS_MAX).map((m) => ({ where: whereOf(m), access: accessOf(m.domain), date: m.date?.slice(0, 10) ?? null, title: truncate(m.title, 200), url: m.url }));
+  const members = s.members.slice(0, MEMBERS_MAX).map((m) => ({
+    where: whereOf(m),
+    access: accessOf(m.domain),
+    date: m.date?.slice(0, 10) ?? null,
+    title: truncate(m.title, 200),
+    url: m.url,
+  }));
   return {
-    sid, kind: 'story', title: truncate(s.primary.title ?? s.headline, 200), url: s.primary.url, where: s.primary.domain, access: accessOf(s.primary.domain),
-    date: s.earliest_published_at?.slice(0, 10) ?? s.members.map((m) => m.date).filter(Boolean).sort()[0]?.slice(0, 10) ?? null,
+    sid,
+    kind: 'story',
+    title: truncate(s.primary.title ?? s.headline, 200),
+    url: s.primary.url,
+    where: s.primary.domain,
+    access: accessOf(s.primary.domain),
+    date:
+      s.earliest_published_at?.slice(0, 10) ??
+      s.members
+        .map((m) => m.date)
+        .filter(Boolean)
+        .sort()[0]
+        ?.slice(0, 10) ??
+      null,
     snippet: truncate(s.members.find((m) => m.snippet)?.snippet?.replace(/\s+/g, ' '), 220) ?? '',
-    members, n_sources: new Set(s.members.map((m) => m.source)).size, urls: s.member_urls,
+    members,
+    n_sources: new Set(s.members.map((m) => m.source)).size,
+    urls: s.member_urls,
   };
 }
 
@@ -48,10 +71,31 @@ function blindStory(sid, s) {
 function blindDropped(u, itemsById) {
   const items = u.item_ids.map((id) => itemsById.get(id)).filter(Boolean);
   return {
-    sid: `d_${u.uid}`, kind: 'dropped', title: truncate(u.title, 200), url: u.url, where: items[0]?.domain ?? null, access: accessOf(items[0]?.domain),
-    date: u.earliest_published_at?.slice(0, 10) ?? null, snippet: truncate(items.find((i) => i.snippet)?.snippet?.replace(/\s+/g, ' '), 220) ?? '',
-    members: items.slice(0, MEMBERS_MAX).map((i) => ({ where: whereOf(i), access: accessOf(i.domain), date: i.published_at?.slice(0, 10) ?? null, title: truncate(i.title, 200), url: i.url })),
-    n_sources: u.sources.length, urls: [...new Set(items.flatMap((i) => [i.url, i.discussion_url]).filter(Boolean).map(canon).filter(Boolean))].sort(),
+    sid: `d_${u.uid}`,
+    kind: 'dropped',
+    title: truncate(u.title, 200),
+    url: u.url,
+    where: items[0]?.domain ?? null,
+    access: accessOf(items[0]?.domain),
+    date: u.earliest_published_at?.slice(0, 10) ?? null,
+    snippet: truncate(items.find((i) => i.snippet)?.snippet?.replace(/\s+/g, ' '), 220) ?? '',
+    members: items.slice(0, MEMBERS_MAX).map((i) => ({
+      where: whereOf(i),
+      access: accessOf(i.domain),
+      date: i.published_at?.slice(0, 10) ?? null,
+      title: truncate(i.title, 200),
+      url: i.url,
+    })),
+    n_sources: u.sources.length,
+    urls: [
+      ...new Set(
+        items
+          .flatMap((i) => [i.url, i.discussion_url])
+          .filter(Boolean)
+          .map(canon)
+          .filter(Boolean),
+      ),
+    ].sort(),
   };
 }
 
@@ -69,46 +113,119 @@ function prepare(runDir) {
   const listAll = sel.tiers.list ?? sel.tiers.overflow; // the headline list (D8); runs made before it: overflow
   const overflow = listAll.slice(0, OVERFLOW_MAX);
   const taken = new Set([...shown, ...overflow]);
-  const below = seededShuffle(assemble.stories.map((s) => s.story_id).filter((id) => !taken.has(id)), `${day}:below`).slice(0, BELOW_SAMPLE);
+  const below = seededShuffle(
+    assemble.stories.map((s) => s.story_id).filter((id) => !taken.has(id)),
+    `${day}:below`,
+  ).slice(0, BELOW_SAMPLE);
   const itemsById = new Map(normalize.items.map((i) => [i.id, i]));
   const unitsById = new Map(normalize.units.map((u) => [u.uid, u]));
-  const dropped = seededShuffle(group.dropped.map((d) => d.uid), `${day}:dropped`).slice(0, DROPPED_SAMPLE).map((uid) => unitsById.get(uid)).filter(Boolean);
+  const dropped = seededShuffle(
+    group.dropped.map((d) => d.uid),
+    `${day}:dropped`,
+  )
+    .slice(0, DROPPED_SAMPLE)
+    .map((uid) => unitsById.get(uid))
+    .filter(Boolean);
 
-  const stratum = new Map([...shown.map((id) => [id, 'card']), ...overflow.map((id) => [id, 'overflow']), ...below.map((id) => [id, 'below'])]);
-  const stories = seededShuffle([
-    ...[...stratum.keys()].map((id) => blindStory(id, byId.get(id))),
-    ...dropped.map((u) => blindDropped(u, itemsById)),
-  ], `${day}:order`);
-  const engine = Object.fromEntries([...stratum].map(([id, st]) => {
-    const p = sel.placements[id];
-    const j = judge.judged[id];
-    const s = byId.get(id);
-    // `overflowed` is what the page reveals as "Headline only": Worth stories past the card cap, and every headline-list story.
-    return [id, { stratum: st, placement: p.placement, overflowed: Boolean(p.overflowed) || st === 'overflow', below_reason: p.below_reason ?? null, I: p.I, R: p.R, rules: p.rules ?? [], headline: s.headline,
-      event_type: j?.event_type ?? null, release_class: j?.release_class ?? null, source_quality: j?.source_quality ?? null, matched_interest: j?.matched_interest ?? null,
-      importance_reason: j?.importance_reason ?? null, relevance_reason: j?.relevance_reason ?? null, judged_by: j?.judged_by ?? null, band: s.evidence.band }];
-  }));
-  for (const u of dropped) engine[`d_${u.uid}`] = { stratum: 'dropped', placement: 'dropped', reason: group.dropped.find((d) => d.uid === u.uid)?.reason ?? null };
+  const stratum = new Map([
+    ...shown.map((id) => [id, 'card']),
+    ...overflow.map((id) => [id, 'overflow']),
+    ...below.map((id) => [id, 'below']),
+  ]);
+  const stories = seededShuffle(
+    [
+      ...[...stratum.keys()].map((id) => blindStory(id, byId.get(id))),
+      ...dropped.map((u) => blindDropped(u, itemsById)),
+    ],
+    `${day}:order`,
+  );
+  const engine = Object.fromEntries(
+    [...stratum].map(([id, st]) => {
+      const p = sel.placements[id];
+      const j = judge.judged[id];
+      const s = byId.get(id);
+      // `overflowed` is what the page reveals as "Headline only": Worth stories past the card cap, and every headline-list story.
+      return [
+        id,
+        {
+          stratum: st,
+          placement: p.placement,
+          overflowed: Boolean(p.overflowed) || st === 'overflow',
+          below_reason: p.below_reason ?? null,
+          I: p.I,
+          R: p.R,
+          rules: p.rules ?? [],
+          headline: s.headline,
+          event_type: j?.event_type ?? null,
+          release_class: j?.release_class ?? null,
+          source_quality: j?.source_quality ?? null,
+          matched_interest: j?.matched_interest ?? null,
+          importance_reason: j?.importance_reason ?? null,
+          relevance_reason: j?.relevance_reason ?? null,
+          judged_by: j?.judged_by ?? null,
+          band: s.evidence.band,
+        },
+      ];
+    }),
+  );
+  for (const u of dropped)
+    engine[`d_${u.uid}`] = {
+      stratum: 'dropped',
+      placement: 'dropped',
+      reason: group.dropped.find((d) => d.uid === u.uid)?.reason ?? null,
+    };
 
-  const meta = { day, split: splitOf(day), prepared_at: new Date().toISOString(), source_run: runDir.replace(/\\/g, '/'), judge_version: judge.judge_version, count: stories.length,
-    counts: { card: shown.length, overflow: overflow.length, overflow_total: listAll.length, below: below.length, dropped: dropped.length, stories_in_run: assemble.stories.length } };
+  const meta = {
+    day,
+    split: splitOf(day),
+    prepared_at: new Date().toISOString(),
+    source_run: runDir.replace(/\\/g, '/'),
+    judge_version: judge.judge_version,
+    count: stories.length,
+    counts: {
+      card: shown.length,
+      overflow: overflow.length,
+      overflow_total: listAll.length,
+      below: below.length,
+      dropped: dropped.length,
+      stories_in_run: assemble.stories.length,
+    },
+  };
   fs.mkdirSync(path.join(LABELS, 'batches'), { recursive: true });
-  fs.writeFileSync(path.join(LABELS, 'batches', `${day}.json`), `${JSON.stringify({ ...meta, stories, engine }, null, 1)}\n`);
+  fs.writeFileSync(
+    path.join(LABELS, 'batches', `${day}.json`),
+    `${JSON.stringify({ ...meta, stories, engine }, null, 1)}\n`,
+  );
   // The page's documents: the blind stories, the engine's snapshot (read only after you finish the day), an empty labels doc.
   const docs = path.join('out', 'labels', day);
   fs.mkdirSync(docs, { recursive: true });
   fs.writeFileSync(path.join(docs, 'day.json'), JSON.stringify({ ...meta, stories }));
   fs.writeFileSync(path.join(docs, 'engine.json'), JSON.stringify({ day, judge_version: judge.judge_version, engine }));
-  fs.writeFileSync(path.join(docs, 'labels.json'), JSON.stringify({ day, labels: {}, day_tag: null, top3: [], done_at: null }));
-  fs.writeFileSync(path.join(docs, 'index-entry.json'), JSON.stringify({ days: { [day]: { split: meta.split, count: meta.count, prepared_at: meta.prepared_at } } }));
+  fs.writeFileSync(
+    path.join(docs, 'labels.json'),
+    JSON.stringify({ day, labels: {}, day_tag: null, top3: [], done_at: null }),
+  );
+  fs.writeFileSync(
+    path.join(docs, 'index-entry.json'),
+    JSON.stringify({ days: { [day]: { split: meta.split, count: meta.count, prepared_at: meta.prepared_at } } }),
+  );
   const kb = (f) => (fs.statSync(path.join(docs, f)).size / 1024).toFixed(0);
-  console.log(`${day} (${meta.split}): ${stories.length} stories (${shown.length} cards, ${overflow.length} of ${listAll.length} in the headline list, ${below.length} below the bar, ${dropped.length} dropped)`);
-  console.log(`  data/labels/batches/${day}.json; page documents in ${docs} (day ${kb('day.json')} KB, engine ${kb('engine.json')} KB)`);
+  console.log(
+    `${day} (${meta.split}): ${stories.length} stories (${shown.length} cards, ${overflow.length} of ${listAll.length} in the headline list, ${below.length} below the bar, ${dropped.length} dropped)`,
+  );
+  console.log(
+    `  data/labels/batches/${day}.json; page documents in ${docs} (day ${kb('day.json')} KB, engine ${kb('engine.json')} KB)`,
+  );
 }
 
 /** Rewrite a JSONL file without `day`'s rows, then append the new ones. */
 function replaceDay(file, day, rows) {
-  const keep = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.trim() && JSON.parse(l).day !== day) : [];
+  const keep = fs.existsSync(file)
+    ? fs
+        .readFileSync(file, 'utf8')
+        .split('\n')
+        .filter((l) => l.trim() && JSON.parse(l).day !== day)
+    : [];
   fs.writeFileSync(file, [...keep, ...rows.map((r) => JSON.stringify(r))].map((l) => `${l}\n`).join(''));
 }
 
@@ -117,24 +234,51 @@ function importLabels(docFile) {
   const doc = raw.data ?? raw; // an ArtifactData read saves { ..., data } or the bare document
   const batch = read(path.join(LABELS, 'batches', `${doc.day}.json`));
   const stories = new Map(batch.stories.map((s) => [s.sid, s]));
-  const rows = Object.entries(doc.labels ?? {}).filter(([, l]) => l?.label).map(([sid, l]) => {
-    const s = stories.get(sid);
-    if (!s) throw new Error(`${doc.day}: label for ${sid}, which isn't in the batch`);
-    return {
-      day: doc.day, split: batch.split, sid, kind: s.kind, label: l.label, reasons: l.reasons ?? [], note: l.note ?? '', title: s.title,
-      urls: s.urls, not_same: (l.not_same ?? []).map((i) => s.members[i]?.url).filter(Boolean), dup_of: l.dup_of ?? null,
-      link: s.url, where: s.where, blocked: Boolean(l.blocked), at: l.at ?? null,
-    };
-  });
-  const day = { day: doc.day, split: batch.split, day_tag: doc.day_tag ?? null, top3: (doc.top3 ?? []).map((sid) => ({ sid, title: stories.get(sid)?.title ?? null })), labeled: rows.length, of: batch.count, done_at: doc.done_at ?? null };
+  const rows = Object.entries(doc.labels ?? {})
+    .filter(([, l]) => l?.label)
+    .map(([sid, l]) => {
+      const s = stories.get(sid);
+      if (!s) throw new Error(`${doc.day}: label for ${sid}, which isn't in the batch`);
+      return {
+        day: doc.day,
+        split: batch.split,
+        sid,
+        kind: s.kind,
+        label: l.label,
+        reasons: l.reasons ?? [],
+        note: l.note ?? '',
+        title: s.title,
+        urls: s.urls,
+        not_same: (l.not_same ?? []).map((i) => s.members[i]?.url).filter(Boolean),
+        dup_of: l.dup_of ?? null,
+        link: s.url,
+        where: s.where,
+        blocked: Boolean(l.blocked),
+        at: l.at ?? null,
+      };
+    });
+  const day = {
+    day: doc.day,
+    split: batch.split,
+    day_tag: doc.day_tag ?? null,
+    top3: (doc.top3 ?? []).map((sid) => ({ sid, title: stories.get(sid)?.title ?? null })),
+    labeled: rows.length,
+    of: batch.count,
+    done_at: doc.done_at ?? null,
+  };
   replaceDay(path.join(LABELS, 'labels.jsonl'), doc.day, rows);
   replaceDay(path.join(LABELS, 'days.jsonl'), doc.day, [day]);
   const n = (k) => rows.filter((r) => r.label === k).length;
   const blocked = rows.filter((r) => r.blocked).length;
-  console.log(`${doc.day}: ${rows.length} of ${batch.count} labeled (must ${n('must')}, want ${n('want')}, meh ${n('meh')}, no ${n('no')})${blocked ? `; ${blocked} links you couldn't open` : ''}${day.day_tag ? `; ${day.day_tag} day` : ''}${doc.done_at ? '; finished' : ''}`);
+  console.log(
+    `${doc.day}: ${rows.length} of ${batch.count} labeled (must ${n('must')}, want ${n('want')}, meh ${n('meh')}, no ${n('no')})${blocked ? `; ${blocked} links you couldn't open` : ''}${day.day_tag ? `; ${day.day_tag} day` : ''}${doc.done_at ? '; finished' : ''}`,
+  );
 }
 
 const [cmd, arg] = process.argv.slice(2);
 if (cmd === 'prepare' && arg) prepare(arg);
 else if (cmd === 'import' && arg) importLabels(arg);
-else { console.error('usage: node tools/label.mjs prepare <run dir> | import <labels doc json>'); process.exitCode = 1; }
+else {
+  console.error('usage: node tools/label.mjs prepare <run dir> | import <labels doc json>');
+  process.exitCode = 1;
+}

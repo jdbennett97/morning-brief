@@ -15,7 +15,8 @@ export function fill(template, vars) {
   return template.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
 }
 
-export const shortHash = (...parts) => createHash('sha1').update(parts.map(String).join('\u0000')).digest('hex').slice(0, 8);
+export const shortHash = (...parts) =>
+  createHash('sha1').update(parts.map(String).join('\u0000')).digest('hex').slice(0, 8);
 
 /** The importance anchors (§5.4) as prompt lines: "5: a · b · c". */
 export function anchorsText() {

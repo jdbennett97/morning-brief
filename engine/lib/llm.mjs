@@ -28,7 +28,8 @@ const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** From a 429 body: the violated per-day quota ("GenerateRequestsPerDayPerProjectPerModel-FreeTier: 20"), else null. */
 function dailyQuota(json) {
   for (const d of json?.error?.details ?? []) {
-    for (const v of d.violations ?? []) if (/PerDay/i.test(v.quotaId ?? '')) return `${v.quotaId}${v.quotaValue ? `: ${v.quotaValue}` : ''}`;
+    for (const v of d.violations ?? [])
+      if (/PerDay/i.test(v.quotaId ?? '')) return `${v.quotaId}${v.quotaValue ? `: ${v.quotaValue}` : ''}`;
   }
   return null;
 }
@@ -55,10 +56,17 @@ function readGemini(json) {
   const usage = json?.usageMetadata ?? {};
   const cand = json?.candidates?.[0];
   return {
-    input: usage.promptTokenCount ?? 0, output: usage.candidatesTokenCount ?? 0, thinking: usage.thoughtsTokenCount ?? 0, cached: usage.cachedContentTokenCount ?? 0,
-    modelVersion: json?.modelVersion ?? null, responseId: json?.responseId ?? null,
+    input: usage.promptTokenCount ?? 0,
+    output: usage.candidatesTokenCount ?? 0,
+    thinking: usage.thoughtsTokenCount ?? 0,
+    cached: usage.cachedContentTokenCount ?? 0,
+    modelVersion: json?.modelVersion ?? null,
+    responseId: json?.responseId ?? null,
     finish: cand?.finishReason ?? json?.promptFeedback?.blockReason ?? null,
-    text: (cand?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join(''),
+    text: (cand?.content?.parts ?? [])
+      .filter((p) => !p.thought)
+      .map((p) => p.text ?? '')
+      .join(''),
   };
 }
 
@@ -69,10 +77,24 @@ function readAzure(json) {
   const content = (json?.output ?? []).filter((o) => o.type === 'message').flatMap((o) => o.content ?? []);
   const incomplete = json?.incomplete_details?.reason;
   return {
-    input: usage.input_tokens ?? 0, output: Math.max(0, (usage.output_tokens ?? 0) - reasoning), thinking: reasoning, cached: usage.input_tokens_details?.cached_tokens ?? 0,
-    modelVersion: json?.model ?? null, responseId: json?.id ?? null,
-    finish: json?.status === 'completed' ? (content.some((c) => c.type === 'refusal') ? 'REFUSAL' : 'STOP') : incomplete === 'max_output_tokens' ? 'MAX_TOKENS' : incomplete ?? json?.status ?? null,
-    text: content.filter((c) => c.type === 'output_text').map((c) => c.text ?? '').join(''),
+    input: usage.input_tokens ?? 0,
+    output: Math.max(0, (usage.output_tokens ?? 0) - reasoning),
+    thinking: reasoning,
+    cached: usage.input_tokens_details?.cached_tokens ?? 0,
+    modelVersion: json?.model ?? null,
+    responseId: json?.id ?? null,
+    finish:
+      json?.status === 'completed'
+        ? content.some((c) => c.type === 'refusal')
+          ? 'REFUSAL'
+          : 'STOP'
+        : incomplete === 'max_output_tokens'
+          ? 'MAX_TOKENS'
+          : (incomplete ?? json?.status ?? null),
+    text: content
+      .filter((c) => c.type === 'output_text')
+      .map((c) => c.text ?? '')
+      .join(''),
   };
 }
 
@@ -80,19 +102,44 @@ function readAzure(json) {
  * `azure`: { endpoint, apiKey } for models named `azure:<deployment>` (Azure OpenAI v1 Responses
  * API, strict json_schema; the key goes in the api-key header). Every other model is Gemini.
  */
-export function createLlm({ apiKey, azure = null, dir = null, conf = LLM, fetchImpl = fetch, sleep = defaultSleep } = {}) {
+export function createLlm({
+  apiKey,
+  azure = null,
+  dir = null,
+  conf = LLM,
+  fetchImpl = fetch,
+  sleep = defaultSleep,
+} = {}) {
   const geminiRequest = ({ model, system, user, schema, thinkingLevel, maxOutputTokens }) => {
-    const generationConfig = { responseMimeType: 'application/json', responseJsonSchema: schema, thinkingConfig: { thinkingLevel }, maxOutputTokens };
+    const generationConfig = {
+      responseMimeType: 'application/json',
+      responseJsonSchema: schema,
+      thinkingConfig: { thinkingLevel },
+      maxOutputTokens,
+    };
     return {
-      url: `${BASE}/models/${model}:generateContent`, headers: { 'x-goog-api-key': apiKey, 'content-type': 'application/json' },
-      body: { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig }, config: { generationConfig },
+      url: `${BASE}/models/${model}:generateContent`,
+      headers: { 'x-goog-api-key': apiKey, 'content-type': 'application/json' },
+      body: {
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text: user }] }],
+        generationConfig,
+      },
+      config: { generationConfig },
     };
   };
   const azureRequest = ({ model, stage, system, user, schema, thinkingLevel, maxOutputTokens }) => {
-    const requestConfig = { text: { format: { type: 'json_schema', name: stage, schema, strict: true } }, reasoning: { effort: thinkingLevel }, max_output_tokens: maxOutputTokens, store: false };
+    const requestConfig = {
+      text: { format: { type: 'json_schema', name: stage, schema, strict: true } },
+      reasoning: { effort: thinkingLevel },
+      max_output_tokens: maxOutputTokens,
+      store: false,
+    };
     return {
-      url: `${azure.endpoint.replace(/\/+$/, '')}/openai/v1/responses`, headers: { 'api-key': azure.apiKey, 'content-type': 'application/json' },
-      body: { model: model.slice(AZURE.length), instructions: system, input: user, ...requestConfig }, config: { requestConfig },
+      url: `${azure.endpoint.replace(/\/+$/, '')}/openai/v1/responses`,
+      headers: { 'api-key': azure.apiKey, 'content-type': 'application/json' },
+      body: { model: model.slice(AZURE.length), instructions: system, input: user, ...requestConfig },
+      config: { requestConfig },
     };
   };
   const log = [];
@@ -101,7 +148,13 @@ export function createLlm({ apiKey, azure = null, dir = null, conf = LLM, fetchI
   let seq = 0;
   if (dir) {
     fs.mkdirSync(dir, { recursive: true });
-    seq = Math.max(0, ...fs.readdirSync(dir).map((f) => parseInt(f, 10)).filter(Number.isFinite));
+    seq = Math.max(
+      0,
+      ...fs
+        .readdirSync(dir)
+        .map((f) => parseInt(f, 10))
+        .filter(Number.isFinite),
+    );
   }
 
   /**
@@ -110,16 +163,56 @@ export function createLlm({ apiKey, azure = null, dir = null, conf = LLM, fetchI
    * expectOutputTokens: the caller's pessimistic guess at output plus thinking, for the token cap.
    * retryNetwork: false when the caller splits its work after a dropped connection instead.
    */
-  async function call({ stage, role = 'bulk', model = conf.models[role], system, user, schema, thinkingLevel = conf.thinking[role], maxOutputTokens = 32_768, expectOutputTokens = Math.min(maxOutputTokens, 8192), timeoutMs = conf.timeoutMs[role], retryNetwork = true }) {
-    const entry = { stage, model, ms: 0, attempts: 0, tries: [], input_tokens: 0, output_tokens: 0, thinking_tokens: 0, cached_tokens: 0, finish: null, model_version: null, response_id: null, error: null, cost_usd: 0, paid_cost_usd: null };
+  async function call({
+    stage,
+    role = 'bulk',
+    model = conf.models[role],
+    system,
+    user,
+    schema,
+    thinkingLevel = conf.thinking[role],
+    maxOutputTokens = 32_768,
+    expectOutputTokens = Math.min(maxOutputTokens, 8192),
+    timeoutMs = conf.timeoutMs[role],
+    retryNetwork = true,
+  }) {
+    const entry = {
+      stage,
+      model,
+      ms: 0,
+      attempts: 0,
+      tries: [],
+      input_tokens: 0,
+      output_tokens: 0,
+      thinking_tokens: 0,
+      cached_tokens: 0,
+      finish: null,
+      model_version: null,
+      response_id: null,
+      error: null,
+      cost_usd: 0,
+      paid_cost_usd: null,
+    };
     log.push(entry);
-    const fail = (error) => { entry.error = error; return { ok: false, json: null, error, entry }; };
+    const fail = (error) => {
+      entry.error = error;
+      return { ok: false, json: null, error, entry };
+    };
     const onAzure = model.startsWith(AZURE);
-    if (onAzure ? !(azure?.endpoint && azure?.apiKey) : !apiKey) return fail(onAzure ? 'no_api_key: set AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY in .env' : 'no_api_key: set GEMINI_API_KEY in .env');
+    if (onAzure ? !(azure?.endpoint && azure?.apiKey) : !apiKey)
+      return fail(
+        onAzure
+          ? 'no_api_key: set AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY in .env'
+          : 'no_api_key: set GEMINI_API_KEY in .env',
+      );
     if (exhausted.has(model)) return fail(exhausted.get(model));
     if (totals.calls >= conf.maxCallsPerRun) return fail(`cap_calls (${conf.maxCallsPerRun} per run)`);
     const estimateIn = Math.ceil((system.length + user.length) / 3); // about 3.8 characters per token measured; err high
-    if (totals.input + estimateIn > conf.maxTokensPerRun.input || totals.output + totals.reserved + expectOutputTokens > conf.maxTokensPerRun.output) return fail('cap_tokens');
+    if (
+      totals.input + estimateIn > conf.maxTokensPerRun.input ||
+      totals.output + totals.reserved + expectOutputTokens > conf.maxTokensPerRun.output
+    )
+      return fail('cap_tokens');
     // Billed calls (Azure): at most conf.billed.maxOutputTokens each, and the run's spend so far plus
     // what calls in flight are expected to cost stays within conf.billed.maxCostPerRunUsd.
     const price = conf.paidPrices?.[model];
@@ -129,19 +222,36 @@ export function createLlm({ apiKey, azure = null, dir = null, conf = LLM, fetchI
       expectOutputTokens = Math.min(expectOutputTokens, maxOutputTokens);
     }
     const expectCost = onAzure ? (estimateIn * price[0] + expectOutputTokens * price[1]) / 1e6 : 0;
-    if (onAzure && totals.cost + totals.reservedCost + expectCost > conf.billed.maxCostPerRunUsd) return fail(`cap_cost ($${conf.billed.maxCostPerRunUsd} per run; $${(totals.cost + totals.reservedCost).toFixed(3)} spent or in flight)`);
+    if (onAzure && totals.cost + totals.reservedCost + expectCost > conf.billed.maxCostPerRunUsd)
+      return fail(
+        `cap_cost ($${conf.billed.maxCostPerRunUsd} per run; $${(totals.cost + totals.reservedCost).toFixed(3)} spent or in flight)`,
+      );
     totals.calls++;
     totals.reserved += expectOutputTokens; // calls in flight count against the output cap
     totals.reservedCost += expectCost;
 
-    const req = (onAzure ? azureRequest : geminiRequest)({ model, stage, system, user, schema, thinkingLevel, maxOutputTokens });
+    const req = (onAzure ? azureRequest : geminiRequest)({
+      model,
+      stage,
+      system,
+      user,
+      schema,
+      thinkingLevel,
+      maxOutputTokens,
+    });
     const t0 = Date.now();
     const maxRequests = conf.maxRequestsPerRun?.[model] ?? Infinity;
     let json = null;
     let error = null;
     for (let attempt = 1; ; attempt++) {
-      if (exhausted.has(model)) { error = exhausted.get(model); break; } // a parallel call just found the quota gone
-      if ((totals.requests[model] ?? 0) >= maxRequests) { error = `cap_requests (${maxRequests} requests to ${model} per run)`; break; }
+      if (exhausted.has(model)) {
+        error = exhausted.get(model);
+        break;
+      } // a parallel call just found the quota gone
+      if ((totals.requests[model] ?? 0) >= maxRequests) {
+        error = `cap_requests (${maxRequests} requests to ${model} per run)`;
+        break;
+      }
       totals.requests[model] = (totals.requests[model] ?? 0) + 1;
       entry.attempts = attempt;
       const tA = Date.now();
@@ -151,10 +261,14 @@ export function createLlm({ apiKey, azure = null, dir = null, conf = LLM, fetchI
       json = null;
       try {
         const res = await fetchImpl(req.url, {
-          method: 'POST', headers: req.headers, body: JSON.stringify(req.body), signal: AbortSignal.timeout(timeoutMs),
+          method: 'POST',
+          headers: req.headers,
+          body: JSON.stringify(req.body),
+          signal: AbortSignal.timeout(timeoutMs),
         });
         status = res.status;
-        if (status === 200) json = await res.json(); // a cut connection or timeout while reading lands in the catch
+        if (status === 200)
+          json = await res.json(); // a cut connection or timeout while reading lands in the catch
         else {
           json = await res.json().catch(() => ({}));
           error = `HTTP ${status}: ${String(json?.error?.message ?? '').slice(0, 200)}`;
@@ -168,12 +282,19 @@ export function createLlm({ apiKey, azure = null, dir = null, conf = LLM, fetchI
       entry.tries.push({ status, error, ms: Date.now() - tA });
       if (!error) break;
       const quota = status === 429 ? dailyQuota(json) : null;
-      if (quota) { error = `quota_exhausted (${quota}); daily quotas reset at midnight Pacific`; exhausted.set(model, error); break; }
+      if (quota) {
+        error = `quota_exhausted (${quota}); daily quotas reset at midnight Pacific`;
+        exhausted.set(model, error);
+        break;
+      }
       const dropped = status === null && !error.startsWith('timeout');
       const retryable = RETRY_STATUS.has(status) || (dropped && retryNetwork);
       if (!retryable || attempt > conf.backoffS.length) break;
-      const hinted = status === 429 ? retryDelayS(json) ?? retryAfterS : null;
-      const waitS = hinted != null ? Math.min(hinted, conf.maxRetryAfterS) : conf.backoffS[attempt - 1] * (0.8 + Math.random() * 0.4);
+      const hinted = status === 429 ? (retryDelayS(json) ?? retryAfterS) : null;
+      const waitS =
+        hinted != null
+          ? Math.min(hinted, conf.maxRetryAfterS)
+          : conf.backoffS[attempt - 1] * (0.8 + Math.random() * 0.4);
       await sleep(waitS * 1000);
     }
     entry.ms = Date.now() - t0;
@@ -181,14 +302,31 @@ export function createLlm({ apiKey, azure = null, dir = null, conf = LLM, fetchI
     totals.reservedCost -= expectCost;
 
     const out = (onAzure ? readAzure : readGemini)(json);
-    Object.assign(entry, { input_tokens: out.input, output_tokens: out.output, thinking_tokens: out.thinking, cached_tokens: out.cached, model_version: out.modelVersion, response_id: out.responseId });
+    Object.assign(entry, {
+      input_tokens: out.input,
+      output_tokens: out.output,
+      thinking_tokens: out.thinking,
+      cached_tokens: out.cached,
+      model_version: out.modelVersion,
+      response_id: out.responseId,
+    });
     totals.input += entry.input_tokens;
     totals.output += entry.output_tokens + entry.thinking_tokens;
-    if (price) entry.paid_cost_usd = Number(((entry.input_tokens * price[0] + (entry.output_tokens + entry.thinking_tokens) * price[1]) / 1e6).toFixed(5));
-    if (onAzure) { entry.cost_usd = entry.paid_cost_usd ?? 0; totals.cost += entry.cost_usd; } // Azure bills every answered call
+    if (price)
+      entry.paid_cost_usd = Number(
+        ((entry.input_tokens * price[0] + (entry.output_tokens + entry.thinking_tokens) * price[1]) / 1e6).toFixed(5),
+      );
+    if (onAzure) {
+      entry.cost_usd = entry.paid_cost_usd ?? 0;
+      totals.cost += entry.cost_usd;
+    } // Azure bills every answered call
     if (!error) entry.finish = out.finish;
     const record = (r) => {
-      if (dir) fs.writeFileSync(path.join(dir, `${String(++seq).padStart(2, '0')}-${stage}.json`), JSON.stringify({ model, ...req.config, system, user, response: json, entry }, null, 1));
+      if (dir)
+        fs.writeFileSync(
+          path.join(dir, `${String(++seq).padStart(2, '0')}-${stage}.json`),
+          JSON.stringify({ model, ...req.config, system, user, response: json, entry }, null, 1),
+        );
       return r;
     };
     if (error) return record(fail(error));
