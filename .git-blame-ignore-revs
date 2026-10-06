@@ -1,0 +1,3 @@
+# Prettier formatting pass (no behavior change). GitHub skips it in blame automatically;
+# for local git blame run: git config blame.ignoreRevsFile .git-blame-ignore-revs
+7239c00344a2b199c339bf5827433b610661f1f8
