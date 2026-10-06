@@ -14,7 +14,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Probe recordings made before a source was renamed; replay also looks for these labels.
 const LABEL_ALIASES = { reddit_localllama: ['cand_reddit_localllama'] };
 
-export function createHttp({ mode = 'live', dir, userAgent, timeoutMs = 15_000, retries = 1, perHost = 2, maxRequests = 150, pacedHosts = {} }) {
+export function createHttp({
+  mode = 'live',
+  dir,
+  userAgent,
+  timeoutMs = 15_000,
+  retries = 1,
+  perHost = 2,
+  maxRequests = 150,
+  pacedHosts = {},
+}) {
   if (!dir) throw new Error('createHttp needs a dir (recording target, or the recording to replay)');
   if (mode === 'live') fs.mkdirSync(dir, { recursive: true });
   const probeStatus = loadProbeStatus(dir);
@@ -31,13 +40,20 @@ export function createHttp({ mode = 'live', dir, userAgent, timeoutMs = 15_000, 
     const wait = h.last + gap - Date.now();
     if (gap && wait > 0) await sleep(wait);
     h.last = Date.now();
-    return () => { h.active--; h.queue.shift()?.(); };
+    return () => {
+      h.active--;
+      h.queue.shift()?.();
+    };
   }
 
   async function fetchWithRetry(url, headers) {
     for (let attempt = 0; ; attempt++) {
       try {
-        const res = await fetch(url, { headers: { 'user-agent': userAgent, ...headers }, redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
+        const res = await fetch(url, {
+          headers: { 'user-agent': userAgent, ...headers },
+          redirect: 'follow',
+          signal: AbortSignal.timeout(timeoutMs),
+        });
         const body = await res.text();
         if (!RETRY_STATUS.has(res.status) || attempt >= retries) return { status: res.status, body };
         const after = Number(res.headers.get('retry-after'));
@@ -54,7 +70,10 @@ export function createHttp({ mode = 'live', dir, userAgent, timeoutMs = 15_000, 
       const file = path.join(dir, `${name}.gz`);
       if (!fs.existsSync(file)) continue;
       const meta = readJson(path.join(dir, `${name}.meta.json`));
-      return { status: meta?.status ?? probeStatus.get(name) ?? 200, body: zlib.gunzipSync(fs.readFileSync(file)).toString('utf8') };
+      return {
+        status: meta?.status ?? probeStatus.get(name) ?? 200,
+        body: zlib.gunzipSync(fs.readFileSync(file)).toString('utf8'),
+      };
     }
     return null;
   }
@@ -71,7 +90,10 @@ export function createHttp({ mode = 'live', dir, userAgent, timeoutMs = 15_000, 
     const entry = { source, label, url, optional, status: null, ms: 0, bytes: 0, error: null };
     log.push(entry);
     const t0 = Date.now();
-    const fail = (error) => { entry.error = error; return { ok: false, status: entry.status, body: null, json: null, error, label }; };
+    const fail = (error) => {
+      entry.error = error;
+      return { ok: false, status: entry.status, body: null, json: null, error, label };
+    };
     try {
       let rec;
       if (mode === 'replay') {
@@ -81,16 +103,27 @@ export function createHttp({ mode = 'live', dir, userAgent, timeoutMs = 15_000, 
         if (count >= maxRequests) return fail('request_cap');
         count++;
         const release = await acquire(new URL(url).host);
-        try { rec = await fetchWithRetry(url, headers); } finally { release(); }
+        try {
+          rec = await fetchWithRetry(url, headers);
+        } finally {
+          release();
+        }
         fs.writeFileSync(path.join(dir, `${label}.gz`), zlib.gzipSync(rec.body));
-        fs.writeFileSync(path.join(dir, `${label}.meta.json`), JSON.stringify({ url, status: rec.status, at: new Date().toISOString() }));
+        fs.writeFileSync(
+          path.join(dir, `${label}.meta.json`),
+          JSON.stringify({ url, status: rec.status, at: new Date().toISOString() }),
+        );
       }
       entry.status = rec.status;
       entry.bytes = Buffer.byteLength(rec.body);
       if (rec.status < 200 || rec.status >= 300) return fail(`HTTP ${rec.status}`);
       let json = null;
       if (as === 'json') {
-        try { json = JSON.parse(rec.body); } catch (e) { return fail(`bad_json: ${e.message}`); }
+        try {
+          json = JSON.parse(rec.body);
+        } catch (e) {
+          return fail(`bad_json: ${e.message}`);
+        }
       }
       return { ok: true, status: rec.status, body: rec.body, json, error: null, label };
     } catch (e) {
@@ -110,7 +143,11 @@ export function createHttp({ mode = 'live', dir, userAgent, timeoutMs = 15_000, 
 }
 
 function readJson(file) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
 }
 
 // tools/probe.mjs writes statuses to summary.json rather than per-label meta files.

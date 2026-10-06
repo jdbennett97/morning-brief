@@ -18,7 +18,10 @@ test('http replay reads probe recordings, statuses from summary.json, and label 
   fs.writeFileSync(path.join(dir, 'hn_algolia.gz'), zlib.gzipSync('{"hits":[]}'));
   fs.writeFileSync(path.join(dir, 'cand_reddit_localllama.gz'), zlib.gzipSync('<feed/>'));
   fs.writeFileSync(path.join(dir, 'blocked.gz'), zlib.gzipSync('Cloudflare'));
-  fs.writeFileSync(path.join(dir, 'summary.json'), JSON.stringify({ at: '2026-09-25T18:26:58Z', rows: [{ name: 'blocked', status: 403 }] }));
+  fs.writeFileSync(
+    path.join(dir, 'summary.json'),
+    JSON.stringify({ at: '2026-09-25T18:26:58Z', rows: [{ name: 'blocked', status: 403 }] }),
+  );
   const http = createHttp({ mode: 'replay', dir, userAgent: 't' });
   const hn = await http.get('https://hn.algolia.com/x', { label: 'hn_algolia', as: 'json' });
   assert.equal(hn.ok, true);
@@ -59,9 +62,17 @@ test('parseFeed handles RSS 2.0 and Atom', () => {
 });
 
 test('parseSitemap handles urlsets and indexes', () => {
-  const s = parseSitemap('<urlset><url><loc>https://a.com/x</loc><lastmod>2026-09-24</lastmod></url><url><loc>https://a.com/y</loc></url></urlset>');
-  assert.deepEqual(s, [{ loc: 'https://a.com/x', lastmod: '2026-09-24' }, { loc: 'https://a.com/y', lastmod: null }]);
-  assert.equal(parseSitemap('<sitemapindex><sitemap><loc>https://a.com/s1.xml</loc></sitemap></sitemapindex>')[0].index, true);
+  const s = parseSitemap(
+    '<urlset><url><loc>https://a.com/x</loc><lastmod>2026-09-24</lastmod></url><url><loc>https://a.com/y</loc></url></urlset>',
+  );
+  assert.deepEqual(s, [
+    { loc: 'https://a.com/x', lastmod: '2026-09-24' },
+    { loc: 'https://a.com/y', lastmod: null },
+  ]);
+  assert.equal(
+    parseSitemap('<sitemapindex><sitemap><loc>https://a.com/s1.xml</loc></sitemap></sitemapindex>')[0].index,
+    true,
+  );
 });
 
 test('edition dates are Pacific, so a run at 00:30 UTC belongs to the previous day', () => {
@@ -84,20 +95,38 @@ test('text helpers', () => {
   assert.equal(decodeEntities('It&#8217;s &amp; &#x2014; &nbsp;x'), 'It’s & —  x'.replace(' ', ' '));
   assert.equal(stripHtml('<p>Hello <b>world</b><script>x()</script></p>'), 'Hello world');
   // real Techmeme headlines (9/25-9/26); names are case-sensitive
-  assert.equal(decodeEntities('a 2025 &euro;120M fine; Niklas &Ouml;stberg; &pound;8B-&pound;10B; El Pa&iacute;s; &frac12; &rarr; &eacute;&Eacute;'), 'a 2025 €120M fine; Niklas Östberg; £8B-£10B; El País; ½ → éÉ');
+  assert.equal(
+    decodeEntities(
+      'a 2025 &euro;120M fine; Niklas &Ouml;stberg; &pound;8B-&pound;10B; El Pa&iacute;s; &frac12; &rarr; &eacute;&Eacute;',
+    ),
+    'a 2025 €120M fine; Niklas Östberg; £8B-£10B; El País; ½ → éÉ',
+  );
   assert.equal(decodeEntities('&AMP; &bogus;'), '& &bogus;');
   assert.equal(truncate('one two three four', 9), 'one two…');
   assert.equal(truncate('short', 9), 'short');
 });
 
 test('makeItem validates required fields and normalizes values', () => {
-  const it = makeItem({ id: 'hn:1', source: 'hn', family: 'community', title: '  A  &amp;  B ', url: 'https://www.example.com/x', published_at: 1790000000 });
+  const it = makeItem({
+    id: 'hn:1',
+    source: 'hn',
+    family: 'community',
+    title: '  A  &amp;  B ',
+    url: 'https://www.example.com/x',
+    published_at: 1790000000,
+  });
   assert.equal(it.title, 'A & B');
   assert.equal(it.domain, 'example.com');
   assert.equal(it.published_at, new Date(1790000000 * 1000).toISOString());
   assert.deepEqual(it.keys, []);
-  assert.throws(() => makeItem({ id: 'x', source: 's', family: 'nope', title: 't', url: 'https://a.com' }), /unknown family/);
-  assert.throws(() => makeItem({ id: 'x', source: 's', family: 'official', title: 't', url: 'ftp://a.com' }), /not http/);
+  assert.throws(
+    () => makeItem({ id: 'x', source: 's', family: 'nope', title: 't', url: 'https://a.com' }),
+    /unknown family/,
+  );
+  assert.throws(
+    () => makeItem({ id: 'x', source: 's', family: 'official', title: 't', url: 'ftp://a.com' }),
+    /not http/,
+  );
   assert.throws(() => makeItem({ source: 's', family: 'official', title: 't', url: 'https://a.com' }), /missing id/);
 });
 
@@ -106,7 +135,8 @@ test('seen-sets bootstrap on first use and round-trip through saveState', () => 
   const s1 = loadState(dir);
   const seen = openSeen(s1, 'openrouter');
   assert.equal(seen.bootstrap, true);
-  seen.add('b'); seen.add('a');
+  seen.add('b');
+  seen.add('a');
   saveState(s1);
   const s2 = loadState(dir);
   const again = openSeen(s2, 'openrouter');

@@ -11,18 +11,33 @@ export function runStatus(outputs, llmLog = []) {
   const fetch = outputs.fetch;
   if (fetch) {
     const ok = fetch.health.filter((h) => h.ok).length;
-    if (!fetch.items.length) reasons.push({ level: 'failed', code: 'no_items', text: 'No items were fetched from any source' });
-    else if (ok < fetch.health.length / 2) reasons.push({ level: 'degraded', code: 'streams', text: `Only ${ok} of ${fetch.health.length} streams worked today` });
+    if (!fetch.items.length)
+      reasons.push({ level: 'failed', code: 'no_items', text: 'No items were fetched from any source' });
+    else if (ok < fetch.health.length / 2)
+      reasons.push({
+        level: 'degraded',
+        code: 'streams',
+        text: `Only ${ok} of ${fetch.health.length} streams worked today`,
+      });
     const or = fetch.health.find((h) => h.source === 'openrouter');
     const lab = fetch.health.find((h) => h.source === 'labwatch');
     const changelogs = (lab?.subfeeds ?? []).filter((s) => !/_rss$|_sitemap$/.test(s.id));
     const badLogs = changelogs.filter((s) => !s.ok).length;
     if ((or && !or.ok) || (changelogs.length && badLogs >= changelogs.length / 2)) {
-      reasons.push({ level: 'degraded', code: 'release_detection', text: 'Release detection impaired today (OpenRouter or most changelogs failed)' });
+      reasons.push({
+        level: 'degraded',
+        code: 'release_detection',
+        text: 'Release detection impaired today (OpenRouter or most changelogs failed)',
+      });
     }
   }
   for (const out of Object.values(outputs)) for (const f of out?.flags ?? []) reasons.push(f);
-  if (llmLog.some((c) => CAP.test(c.error ?? ''))) reasons.push({ level: 'degraded', code: 'llm_cap', text: 'An LLM cap was hit; some steps were skipped' });
-  const status = reasons.some((r) => r.level === 'failed') ? 'failed' : reasons.some((r) => r.level === 'degraded') ? 'degraded' : 'ok';
+  if (llmLog.some((c) => CAP.test(c.error ?? '')))
+    reasons.push({ level: 'degraded', code: 'llm_cap', text: 'An LLM cap was hit; some steps were skipped' });
+  const status = reasons.some((r) => r.level === 'failed')
+    ? 'failed'
+    : reasons.some((r) => r.level === 'degraded')
+      ? 'degraded'
+      : 'ok';
   return { status, reasons };
 }

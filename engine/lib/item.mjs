@@ -14,7 +14,11 @@ function isoOrNull(v) {
 }
 
 export function hostOf(url) {
-  try { return new URL(url).hostname.toLowerCase().replace(/^www\./, ''); } catch { return null; }
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -31,7 +35,8 @@ export function makeItem(f) {
     if (!f[k]) throw new Error(`item missing ${k}: ${JSON.stringify(f).slice(0, 200)}`);
   }
   if (!FAMILIES.includes(f.family)) throw new Error(`item ${f.id}: unknown family ${f.family}`);
-  if (f.official_kind && !OFFICIAL_KINDS.includes(f.official_kind)) throw new Error(`item ${f.id}: unknown official_kind ${f.official_kind}`);
+  if (f.official_kind && !OFFICIAL_KINDS.includes(f.official_kind))
+    throw new Error(`item ${f.id}: unknown official_kind ${f.official_kind}`);
   if (!/^https?:\/\//.test(f.url)) throw new Error(`item ${f.id}: url is not http(s): ${f.url}`);
   const title = clean(f.title);
   if (!title) throw new Error(`item ${f.id}: empty title`);

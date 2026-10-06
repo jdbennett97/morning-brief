@@ -13,7 +13,10 @@ const MIN_CHARS = 400; // shorter than this is a paywall, a cookie wall or a JS 
 /** The main text of an HTML page. */
 export function articleText(html) {
   const root = parse(String(html ?? ''), { blockTextElements: { script: false, style: false, noscript: false } });
-  const blocks = root.querySelectorAll('article, main').map((b) => htmlToText(b.innerHTML)).sort((a, b) => b.length - a.length);
+  const blocks = root
+    .querySelectorAll('article, main')
+    .map((b) => htmlToText(b.innerHTML))
+    .sort((a, b) => b.length - a.length);
   if (blocks[0]?.length >= MIN_CHARS) return blocks[0];
   return htmlToText((root.querySelector('body') ?? root).innerHTML);
 }
@@ -21,14 +24,30 @@ export function articleText(html) {
 /** Where to read a URL from: { url, as: 'html' | 'readme', headers }. */
 export function readPlan(url) {
   let u;
-  try { u = new URL(url); } catch { return null; }
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
   const host = u.hostname.replace(/^www\./, '');
   const segs = u.pathname.split('/').filter(Boolean);
   let m;
-  if (host === 'huggingface.co' && segs[0] === 'papers' && /^\d{4}\.\d{4,5}$/.test(segs[1] ?? '')) return { url: `https://arxiv.org/abs/${segs[1]}`, as: 'html' };
-  if (host === 'huggingface.co' && segs.length === 2 && !['papers', 'blog', 'spaces', 'datasets', 'docs'].includes(segs[0])) return { url: `https://huggingface.co/${segs[0]}/${segs[1]}/raw/main/README.md`, as: 'readme' };
-  if (host === 'github.com' && segs.length === 2) return { url: `https://api.github.com/repos/${segs[0]}/${segs[1]}/readme`, as: 'readme', headers: { accept: 'application/vnd.github.raw' } };
-  if (host === 'arxiv.org' && (m = /^\/(?:abs|pdf|html)\/(\d{4}\.\d{4,5})/.exec(u.pathname))) return { url: `https://arxiv.org/abs/${m[1]}`, as: 'html' };
+  if (host === 'huggingface.co' && segs[0] === 'papers' && /^\d{4}\.\d{4,5}$/.test(segs[1] ?? ''))
+    return { url: `https://arxiv.org/abs/${segs[1]}`, as: 'html' };
+  if (
+    host === 'huggingface.co' &&
+    segs.length === 2 &&
+    !['papers', 'blog', 'spaces', 'datasets', 'docs'].includes(segs[0])
+  )
+    return { url: `https://huggingface.co/${segs[0]}/${segs[1]}/raw/main/README.md`, as: 'readme' };
+  if (host === 'github.com' && segs.length === 2)
+    return {
+      url: `https://api.github.com/repos/${segs[0]}/${segs[1]}/readme`,
+      as: 'readme',
+      headers: { accept: 'application/vnd.github.raw' },
+    };
+  if (host === 'arxiv.org' && (m = /^\/(?:abs|pdf|html)\/(\d{4}\.\d{4,5})/.exec(u.pathname)))
+    return { url: `https://arxiv.org/abs/${m[1]}`, as: 'html' };
   return { url, as: 'html' };
 }
 

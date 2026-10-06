@@ -11,9 +11,16 @@ import { makeItem } from '../lib/item.mjs';
 import { fill, promptSchema, promptText } from '../lib/prompts.mjs';
 import { truncate } from '../lib/text.mjs';
 
-const CDN = /(^|\.)(i\.redd\.it|v\.redd\.it|preview\.redd\.it|pbs\.twimg\.com|video\.twimg\.com|substackcdn\.com|i\.imgur\.com|imgur\.com)$/;
+const CDN =
+  /(^|\.)(i\.redd\.it|v\.redd\.it|preview\.redd\.it|pbs\.twimg\.com|video\.twimg\.com|substackcdn\.com|i\.imgur\.com|imgur\.com)$/;
 const PROMINENCE = { mentioned: 0, featured: 1, lead: 2 };
-const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+const hostOf = (u) => {
+  try {
+    return new URL(u).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+};
 
 /** The issue text in parts of at most `max` characters, cut at "## " headings (a longer section stays whole; a short tail joins the part before). */
 export function issueParts(text, max = AINEWS.partChars) {
@@ -39,7 +46,10 @@ export function mergeParts(eventsByPart) {
     for (const ev of events) {
       const links = [...new Set(ev.links ?? [])];
       const same = out.find((m) => m.part !== part && links.some((l) => m.own.includes(l)));
-      if (!same) { out.push({ ...ev, links, own: links, part }); continue; }
+      if (!same) {
+        out.push({ ...ev, links, own: links, part });
+        continue;
+      }
       same.links = [...new Set([...same.links, ...links])].slice(0, 6);
       if (PROMINENCE[ev.prominence] > PROMINENCE[same.prominence]) same.prominence = ev.prominence;
     }
@@ -57,15 +67,29 @@ export async function extractIssue(llm, issue) {
   let error = null;
   for (const [k, part] of parts.entries()) {
     const res = await llm.call({
-      stage: 'extract', role: 'bulk', thinkingLevel: LLM.thinking.extract, system, schema: promptSchema('ainews'),
+      stage: 'extract',
+      role: 'bulk',
+      thinkingLevel: LLM.thinking.extract,
+      system,
+      schema: promptSchema('ainews'),
       user: `ISSUE: ${issue.title} (${issue.published_at?.slice(0, 10) ?? 'undated'})${parts.length > 1 ? `, part ${k + 1} of ${parts.length}` : ''}\n\n${part}`,
-      maxOutputTokens: 65_536, expectOutputTokens: 8000,
+      maxOutputTokens: 65_536,
+      expectOutputTokens: 8000,
     });
     answers.push(res.ok ? res.json : { error: res.error });
-    if (!res.ok) { error ??= res.error; eventsByPart.push([]); continue; }
-    eventsByPart.push((res.json.events ?? []).slice(0, AINEWS.maxEvents).map((ev) => ({
-      ...ev, links: (ev.links ?? []).filter((n) => Number.isInteger(n) && n >= 1 && n <= links.length && !CDN.test(hostOf(links[n - 1]))),
-    })));
+    if (!res.ok) {
+      error ??= res.error;
+      eventsByPart.push([]);
+      continue;
+    }
+    eventsByPart.push(
+      (res.json.events ?? []).slice(0, AINEWS.maxEvents).map((ev) => ({
+        ...ev,
+        links: (ev.links ?? []).filter(
+          (n) => Number.isInteger(n) && n >= 1 && n <= links.length && !CDN.test(hostOf(links[n - 1])),
+        ),
+      })),
+    );
   }
   const slug = issue.id.replace(/^ainews:/, '');
   const items = [];
@@ -74,19 +98,34 @@ export async function extractIssue(llm, issue) {
     const urls = [...new Set(ev.links.map((k) => links[k - 1]))];
     const prominence = ev.prominence === 'lead' && leads++ > 0 ? 'featured' : ev.prominence; // at most one lead
     try {
-      items.push(makeItem({
-        id: `ainews:${slug}:e${n + 1}`, source: 'ainews', family: 'social',
-        title: truncate(ev.title, 200), snippet: ev.summary,
-        // Without a link of its own, an event points at the issue, which all its events share: not a key.
-        url: urls[0] ?? issue.url, aliases: urls.slice(1),
-        published_at: issue.published_at, first_seen_at: issue.first_seen_at,
-        engagement: { prominence, position: n + 1 },
-        extra: { issue: issue.id, issue_url: issue.url, part: ev.part + 1, shared_page: !urls.length },
-      }));
-    } catch { /* an empty title: skip the event */ }
+      items.push(
+        makeItem({
+          id: `ainews:${slug}:e${n + 1}`,
+          source: 'ainews',
+          family: 'social',
+          title: truncate(ev.title, 200),
+          snippet: ev.summary,
+          // Without a link of its own, an event points at the issue, which all its events share: not a key.
+          url: urls[0] ?? issue.url,
+          aliases: urls.slice(1),
+          published_at: issue.published_at,
+          first_seen_at: issue.first_seen_at,
+          engagement: { prominence, position: n + 1 },
+          extra: { issue: issue.id, issue_url: issue.url, part: ev.part + 1, shared_page: !urls.length },
+        }),
+      );
+    } catch {
+      /* an empty title: skip the event */
+    }
   }
   // Nothing extracted at all is a failure; a failed part only loses that part's events.
-  return { items, error: items.length ? null : error, partial_error: items.length ? error : null, parts: parts.length, answers };
+  return {
+    items,
+    error: items.length ? null : error,
+    partial_error: items.length ? error : null,
+    parts: parts.length,
+    answers,
+  };
 }
 
 export default {
@@ -102,8 +141,20 @@ export default {
       const r = await extractIssue(ctx.llm, issue);
       per.push({ issue: issue.id, parts: r.parts, events: r.items.length, error: r.error ?? r.partial_error });
       raw[issue.id] = r.answers;
-      if (r.error) notices.push({ source: 'ainews', level: 'warn', code: 'extract_failed', text: `AINews extraction failed for "${issue.title}" (${r.error}); its events are missing today` });
-      else if (r.partial_error) notices.push({ source: 'ainews', level: 'warn', code: 'extract_partial', text: `AINews extraction lost part of "${issue.title}" (${r.partial_error})` });
+      if (r.error)
+        notices.push({
+          source: 'ainews',
+          level: 'warn',
+          code: 'extract_failed',
+          text: `AINews extraction failed for "${issue.title}" (${r.error}); its events are missing today`,
+        });
+      else if (r.partial_error)
+        notices.push({
+          source: 'ainews',
+          level: 'warn',
+          code: 'extract_partial',
+          text: `AINews extraction lost part of "${issue.title}" (${r.partial_error})`,
+        });
       items.push(...r.items);
     }
     return { items, issues: per, notices, raw_answers: raw };

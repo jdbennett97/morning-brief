@@ -7,7 +7,10 @@
 import { normModel } from './canon.mjs';
 import { knownModelIds } from './state.mjs';
 
-const tokens = (text) => `-${String(text ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-`;
+const tokens = (text) =>
+  `-${String(text ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')}-`;
 const OFFICIAL_LISTS = new Set(['openrouter', 'hf_orgs']);
 
 /**
@@ -42,7 +45,9 @@ export function knownModels(state, lists, items, now) {
  */
 export function modelsNamed(text, knownIds) {
   const t = tokens(text);
-  const hits = knownIds.filter((id) => id.length >= 6 && /\d/.test(id) && /^[a-z0-9-]+$/.test(id) && t.includes(`-${id}-`));
+  const hits = knownIds.filter(
+    (id) => id.length >= 6 && /\d/.test(id) && /^[a-z0-9-]+$/.test(id) && t.includes(`-${id}-`),
+  );
   return hits.filter((id) => !hits.some((o) => o !== id && `-${o}-`.includes(`-${id}-`)));
 }
 

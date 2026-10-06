@@ -40,10 +40,25 @@ export function matchMemory(story, memory, edition, idx = memoryIndex(memory, ed
   }
   let matched = null;
   let how = null;
-  const byKeys = [...counts.entries()].filter(([id, n]) => strong.has(id) || n >= 2).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  if (byKeys.length) { matched = byKeys[0][0]; how = strong.has(matched) ? 'key' : 'shared_keys'; }
-  else if (story.continues && memory?.[story.continues] && shownBefore(memory[story.continues], edition).length) { matched = story.continues; how = 'continues'; }
-  if (!matched) return { status: 'new', matched_story_id: null, how: null, shown_date: null, shown_facts: null, new_since_shown: [] };
+  const byKeys = [...counts.entries()]
+    .filter(([id, n]) => strong.has(id) || n >= 2)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  if (byKeys.length) {
+    matched = byKeys[0][0];
+    how = strong.has(matched) ? 'key' : 'shared_keys';
+  } else if (story.continues && memory?.[story.continues] && shownBefore(memory[story.continues], edition).length) {
+    matched = story.continues;
+    how = 'continues';
+  }
+  if (!matched)
+    return {
+      status: 'new',
+      matched_story_id: null,
+      how: null,
+      shown_date: null,
+      shown_facts: null,
+      new_since_shown: [],
+    };
 
   const rec = memory[matched];
   const last = shownBefore(rec, edition).at(-1);
@@ -51,7 +66,11 @@ export function matchMemory(story, memory, edition, idx = memoryIndex(memory, ed
   const fresh = story.member_urls.filter((u) => !known.has(u));
   return {
     status: fresh.length ? 'followup_candidate' : 'rehash',
-    matched_story_id: matched, how, shown_date: last.date, shown_facts: last.facts ?? last.headline, new_since_shown: fresh,
+    matched_story_id: matched,
+    how,
+    shown_date: last.date,
+    shown_facts: last.facts ?? last.headline,
+    new_since_shown: fresh,
   };
 }
 
@@ -65,8 +84,16 @@ export function rememberShown(memory, cards, edition, keepDays = MEMORY.keepDays
       vendor: c.vendor ?? prev?.vendor ?? null,
       keys: [...new Set([...(prev?.keys ?? []), ...c.keys])].sort(),
       member_urls: [...new Set([...(prev?.member_urls ?? []), ...c.member_urls])].sort(),
-      artifacts: [...(prev?.artifacts ?? []), ...(c.artifacts ?? []).filter((a) => !(prev?.artifacts ?? []).some((p) => p.kind === a.kind && p.ref === a.ref))],
-      shown: [...(prev?.shown ?? []).filter((s) => s.date !== edition), { date: edition, tier: c.tier, headline: c.headline, facts: c.facts }],
+      artifacts: [
+        ...(prev?.artifacts ?? []),
+        ...(c.artifacts ?? []).filter(
+          (a) => !(prev?.artifacts ?? []).some((p) => p.kind === a.kind && p.ref === a.ref),
+        ),
+      ],
+      shown: [
+        ...(prev?.shown ?? []).filter((s) => s.date !== edition),
+        { date: edition, tier: c.tier, headline: c.headline, facts: c.facts },
+      ],
     };
   }
   const cut = new Date(`${edition}T00:00:00Z`).getTime() - keepDays * DAY_MS;

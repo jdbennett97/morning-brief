@@ -13,17 +13,31 @@ const best = (a, b) => (RANK[b] > RANK[a] ? b : a);
 /** members: Items. Returns { families, levels, band, evidence_score, label, signals }. */
 export function evidence(members) {
   const levels = {}; // family -> present | strong | very
-  const note = (family, lv) => { levels[family] = best(levels[family] ?? 'present', lv); };
-  const max = (source, f) => Math.max(0, ...members.filter((m) => m.source === source).map(f).filter(Number.isFinite));
+  const note = (family, lv) => {
+    levels[family] = best(levels[family] ?? 'present', lv);
+  };
+  const max = (source, f) =>
+    Math.max(
+      0,
+      ...members
+        .filter((m) => m.source === source)
+        .map(f)
+        .filter(Number.isFinite),
+    );
   const has = (source) => members.some((m) => m.source === source);
 
   const hn = max('hn', (m) => m.engagement.points);
-  const redditRanks = members.filter((m) => m.source === 'reddit').map((m) => m.engagement.rank).filter(Number.isFinite);
+  const redditRanks = members
+    .filter((m) => m.source === 'reddit')
+    .map((m) => m.engagement.rank)
+    .filter(Number.isFinite);
   const reddit = redditRanks.length ? Math.min(...redditRanks) : null;
   const tmHome = max('techmeme', (m) => (m.extra?.section !== 'River' ? m.engagement.outlets : NaN));
   const hfUp = max('hf_papers', (m) => m.engagement.upvotes);
   const axLikes = max('alphaxiv', (m) => m.engagement.likes);
-  const ainewsLead = members.some((m) => m.source === 'ainews' && ['lead', 'featured'].includes(m.engagement.prominence));
+  const ainewsLead = members.some(
+    (m) => m.source === 'ainews' && ['lead', 'featured'].includes(m.engagement.prominence),
+  );
 
   if (has('hn')) note('community', level(hn, P.hn_points));
   if (reddit != null) note('community', reddit <= P.reddit_rank.strong ? 'strong' : 'present');
@@ -35,7 +49,14 @@ export function evidence(members) {
   const families = Object.keys(levels).sort();
   const nVery = families.filter((f) => levels[f] === 'very').length;
   const nStrong = families.filter((f) => levels[f] !== 'present').length; // strong or very
-  const band = nVery >= 2 ? 'exceptional' : nVery >= 1 || nStrong >= 2 ? 'high' : nStrong === 1 || families.length >= 3 ? 'medium' : 'low';
+  const band =
+    nVery >= 2
+      ? 'exceptional'
+      : nVery >= 1 || nStrong >= 2
+        ? 'high'
+        : nStrong === 1 || families.length >= 3
+          ? 'medium'
+          : 'low';
   const signals = [
     hn && `HN ${hn}`,
     tmHome && `Techmeme ${tmHome} outlets`,
@@ -45,9 +66,13 @@ export function evidence(members) {
     has('ainews') && (ainewsLead ? 'AINews featured' : 'AINews'),
   ].filter(Boolean);
   return {
-    families, levels, band,
+    families,
+    levels,
+    band,
     evidence_score: 3 * nVery + 2 * (nStrong - nVery) + families.length,
-    label: families.length ? [`${families.length} signal${families.length > 1 ? 's' : ''}`, ...signals].join(' · ') : '',
+    label: families.length
+      ? [`${families.length} signal${families.length > 1 ? 's' : ''}`, ...signals].join(' · ')
+      : '',
   };
 }
 

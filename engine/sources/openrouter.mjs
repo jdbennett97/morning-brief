@@ -16,7 +16,7 @@ export default {
   name: 'openrouter',
   async fetch(ctx) {
     const res = await ctx.http.get('https://openrouter.ai/api/v1/models', { label: 'openrouter_models', as: 'json' });
-    const all = res.ok ? res.json.data ?? [] : [];
+    const all = res.ok ? (res.json.data ?? []) : [];
     const byBase = new Map();
     for (const m of all) {
       if (!m.id || m.id.startsWith('~')) continue;
@@ -29,10 +29,16 @@ export default {
     let fresh = models.filter((m) => !seen.has(m.id));
     const notes = [];
     if (seen.bootstrap) {
-      notes.push(`bootstrap: ${models.length} models recorded as seen; only those listed in the last ${ctx.bootstrapHours} h are emitted`);
+      notes.push(
+        `bootstrap: ${models.length} models recorded as seen; only those listed in the last ${ctx.bootstrapHours} h are emitted`,
+      );
       fresh = fresh.filter((m) => m.created >= recentCut && m.created <= ctx.now.getTime() / 1000);
     } else if (fresh.length > MAX_NEW) {
-      ctx.notice('warn', 'catalog_churn', `OpenRouter: ${fresh.length} new models at once (likely a catalog change); only those listed in the last ${ctx.bootstrapHours} h are emitted`);
+      ctx.notice(
+        'warn',
+        'catalog_churn',
+        `OpenRouter: ${fresh.length} new models at once (likely a catalog change); only those listed in the last ${ctx.bootstrapHours} h are emitted`,
+      );
       fresh = fresh.filter((m) => m.created >= recentCut && m.created <= ctx.now.getTime() / 1000);
     }
     for (const m of models) seen.add(m.id);
@@ -60,7 +66,21 @@ export default {
     });
     const newest = all.reduce((max, m) => Math.max(max, m.created ?? 0), 0);
     // Every listed model with its listing time and vendor: tells a new release from coverage of an old one (§3.6).
-    const listed = Object.fromEntries(models.map((m) => [m.id, { at: m.created ? new Date(m.created * 1000).toISOString() : null, vendor: vendorOf(m.id.split('/')[0], ctx.vendors) }]));
-    return { items, parsed: all.length, newest_entry_at: newest ? new Date(newest * 1000).toISOString() : null, notes, models: listed };
+    const listed = Object.fromEntries(
+      models.map((m) => [
+        m.id,
+        {
+          at: m.created ? new Date(m.created * 1000).toISOString() : null,
+          vendor: vendorOf(m.id.split('/')[0], ctx.vendors),
+        },
+      ]),
+    );
+    return {
+      items,
+      parsed: all.length,
+      newest_entry_at: newest ? new Date(newest * 1000).toISOString() : null,
+      notes,
+      models: listed,
+    };
   },
 };

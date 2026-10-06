@@ -17,19 +17,38 @@ export default {
     const shown = [...(cards?.cards ?? []), ...(cards?.list ?? []).map((x) => ({ ...x, tier: 'list' }))].map((c) => {
       const s = stories.get(c.story_id);
       return {
-        story_id: c.story_id, headline: c.headline, vendor: s.vendor, keys: s.keys, member_urls: s.member_urls,
-        artifacts: s.official.artifacts.map((a) => ({ kind: a.kind, ref: a.ref })), tier: c.tier, facts: c.summary,
+        story_id: c.story_id,
+        headline: c.headline,
+        vendor: s.vendor,
+        keys: s.keys,
+        member_urls: s.member_urls,
+        artifacts: s.official.artifacts.map((a) => ({ kind: a.kind, ref: a.ref })),
+        tier: c.tier,
+        facts: c.summary,
       };
     });
     ctx.state.stories = rememberShown(ctx.state.stories, shown, ctx.edition);
 
-    const until = new Date(new Date(`${ctx.edition}T00:00:00Z`).getTime() + MEMORY.listedDays * DAY_MS).toISOString().slice(0, 10);
+    const until = new Date(new Date(`${ctx.edition}T00:00:00Z`).getTime() + MEMORY.listedDays * DAY_MS)
+      .toISOString()
+      .slice(0, 10);
     const listed = Object.fromEntries(Object.entries(ctx.state.listed ?? {}).filter(([, r]) => r.until >= ctx.edition));
-    for (const id of (cards?.list ?? []).map((x) => x.story_id)) { // what the list showed: not stories the cards stage dropped
+    for (const id of (cards?.list ?? []).map((x) => x.story_id)) {
+      // what the list showed: not stories the cards stage dropped
       const s = stories.get(id);
-      if (s && !listed[id]) listed[id] = { headline: s.headline, keys: s.keys.filter((k) => /^(url|arxiv|hf):/.test(k)), listed_on: ctx.edition, until };
+      if (s && !listed[id])
+        listed[id] = {
+          headline: s.headline,
+          keys: s.keys.filter((k) => /^(url|arxiv|hf):/.test(k)),
+          listed_on: ctx.edition,
+          until,
+        };
     }
     ctx.state.listed = listed;
-    return { remembered: shown.map((s) => s.story_id), memory_size: Object.keys(ctx.state.stories).length, listed: Object.keys(listed).length };
+    return {
+      remembered: shown.map((s) => s.story_id),
+      memory_size: Object.keys(ctx.state.stories).length,
+      listed: Object.keys(listed).length,
+    };
   },
 };

@@ -9,10 +9,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { normModel } from './canon.mjs';
 
-const FILES = { seen: 'seen.json', health: 'source-health.json', deferred: 'deferred.json', stories: 'stories.json', listed: 'listed.json' };
+const FILES = {
+  seen: 'seen.json',
+  health: 'source-health.json',
+  deferred: 'deferred.json',
+  stories: 'stories.json',
+  listed: 'listed.json',
+};
 
 function readJson(file, fallback) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return fallback;
+  }
 }
 
 export function loadState(dir) {
@@ -45,12 +55,20 @@ export function openSeen(state, key) {
 }
 
 /** One record per line, sorted by key, so the file diffs well in git (stories.json, §7.3). */
-const perLine = (obj) => `{\n${Object.keys(obj).sort().map((k) => `${JSON.stringify(k)}:${JSON.stringify(obj[k])}`).join(',\n')}\n}\n`;
+const perLine = (obj) =>
+  `{\n${Object.keys(obj)
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${JSON.stringify(obj[k])}`)
+    .join(',\n')}\n}\n`;
 
 export function saveState(state, dir = state.dir) {
   if (!dir) throw new Error('saveState needs a directory');
   fs.mkdirSync(dir, { recursive: true });
-  const seen = Object.fromEntries(Object.keys(state.seen).sort().map((k) => [k, [...state.seen[k]].sort()]));
+  const seen = Object.fromEntries(
+    Object.keys(state.seen)
+      .sort()
+      .map((k) => [k, [...state.seen[k]].sort()]),
+  );
   fs.writeFileSync(path.join(dir, FILES.seen), `${JSON.stringify(seen, null, 1)}\n`);
   fs.writeFileSync(path.join(dir, FILES.health), `${JSON.stringify(state.health, null, 1)}\n`);
   fs.writeFileSync(path.join(dir, FILES.deferred), `${JSON.stringify(state.deferred, null, 1)}\n`);
@@ -61,6 +79,7 @@ export function saveState(state, dir = state.dir) {
 /** Every model id the OpenRouter and HF org seen-sets know, normalized (for version bumps, §3.6). */
 export function knownModelIds(state) {
   const out = new Set();
-  for (const [key, set] of Object.entries(state.seen ?? {})) if (key === 'openrouter' || key.startsWith('hf_org:')) for (const id of set) out.add(normModel(id));
+  for (const [key, set] of Object.entries(state.seen ?? {}))
+    if (key === 'openrouter' || key.startsWith('hf_org:')) for (const id of set) out.add(normModel(id));
   return [...out].sort();
 }

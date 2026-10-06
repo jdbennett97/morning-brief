@@ -9,10 +9,19 @@
     "brief": "node engine/run.mjs",
     "test": "node --test \"test/**/*.test.mjs\"",
     "probe": "node tools/probe.mjs",
-    "preflight": "node tools/preflight.mjs"
+    "preflight": "node tools/preflight.mjs",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "dependencies": {
     "fast-xml-parser": "^5.11.1",
     "node-html-parser": "^9.0.4"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.12.0",
+    "globals": "^17.13.0",
+    "prettier": "3.9.9"
   }
 }

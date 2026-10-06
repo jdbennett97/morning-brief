@@ -11,20 +11,27 @@ export default {
     const res = await ctx.http.get(url, { label: 'hn_algolia', as: 'json' });
     if (!res.ok) return { items: [], parsed: 0 };
     const hits = res.json.hits ?? [];
-    const items = hits.filter((h) => h.objectID && h.title).map((h) => {
-      const discussion = `https://news.ycombinator.com/item?id=${h.objectID}`;
-      return {
-        id: `hn:${h.objectID}`,
-        title: h.title,
-        url: h.url || discussion,
-        discussion_url: discussion,
-        snippet: h.story_text ? truncate(stripHtml(h.story_text), 400) : null,
-        published_at: h.created_at,
-        engagement: { points: h.points ?? 0, comments: h.num_comments ?? 0 },
-        extra: { hn_id: h.objectID, self_post: !h.url },
-      };
-    });
-    const newest = hits.map((h) => h.created_at).filter(Boolean).sort().at(-1) ?? null;
+    const items = hits
+      .filter((h) => h.objectID && h.title)
+      .map((h) => {
+        const discussion = `https://news.ycombinator.com/item?id=${h.objectID}`;
+        return {
+          id: `hn:${h.objectID}`,
+          title: h.title,
+          url: h.url || discussion,
+          discussion_url: discussion,
+          snippet: h.story_text ? truncate(stripHtml(h.story_text), 400) : null,
+          published_at: h.created_at,
+          engagement: { points: h.points ?? 0, comments: h.num_comments ?? 0 },
+          extra: { hn_id: h.objectID, self_post: !h.url },
+        };
+      });
+    const newest =
+      hits
+        .map((h) => h.created_at)
+        .filter(Boolean)
+        .sort()
+        .at(-1) ?? null;
     return { items, parsed: hits.length, newest_entry_at: newest };
   },
 };

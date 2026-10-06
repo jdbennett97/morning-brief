@@ -45,16 +45,31 @@ export function parseHomepage(html) {
         const cluster = ci > 0 ? ci : null; // chunk 0 is whatever comes before the first cluster
         if (cluster) lead ??= pml;
         const lists = {};
-        for (const m of body.matchAll(/<SPAN CLASS="drhed">([^<:]+):<\/SPAN>(?:&nbsp;|\s)*<span class="bls">([\s\S]*?)<\/span>/gi)) {
+        for (const m of body.matchAll(
+          /<SPAN CLASS="drhed">([^<:]+):<\/SPAN>(?:&nbsp;|\s)*<span class="bls">([\s\S]*?)<\/span>/gi,
+        )) {
           (lists[m[1].trim()] ??= []).push(...hrefs(m[2]));
         }
-        const dek = /<\/A>\s*<\/STRONG>(?:&nbsp;|\s)*&mdash;(?:&nbsp;|\s)*([\s\S]*?)<\/DIV>/i.exec(body.slice(head.index));
+        const dek = /<\/A>\s*<\/STRONG>(?:&nbsp;|\s)*&mdash;(?:&nbsp;|\s)*([\s\S]*?)<\/DIV>/i.exec(
+          body.slice(head.index),
+        );
         stories.push({
-          pml, section: sec.title, url: decodeEntities(head[1]), title: stripHtml(head[2]), cite: citeText(body),
+          pml,
+          section: sec.title,
+          url: decodeEntities(head[1]),
+          title: stripHtml(head[2]),
+          cite: citeText(body),
           snippet: dek ? truncate(stripHtml(dek[1]), 400) : null,
-          cluster, lead: cluster && lead !== pml ? lead : null,
-          more: [...new Set(lists.More ?? [])], forums: [...new Set(lists.Forums ?? [])], xPosts: [...new Set(lists.X ?? [])],
-          socials: Object.fromEntries(Object.entries(lists).filter(([k]) => !['More', 'Forums', 'X'].includes(k)).map(([k, v]) => [k, v.length])),
+          cluster,
+          lead: cluster && lead !== pml ? lead : null,
+          more: [...new Set(lists.More ?? [])],
+          forums: [...new Set(lists.Forums ?? [])],
+          xPosts: [...new Set(lists.X ?? [])],
+          socials: Object.fromEntries(
+            Object.entries(lists)
+              .filter(([k]) => !['More', 'Forums', 'X'].includes(k))
+              .map(([k, v]) => [k, v.length]),
+          ),
         });
       }
     }
@@ -108,10 +123,20 @@ export default {
       published_at: timeByPml.get(s.pml) ?? null,
       aliases: [...s.more, ...s.forums, ...s.xPosts],
       engagement: {
-        outlets: s.more.length, x_posts: s.xPosts.length, forums: s.forums.length,
+        outlets: s.more.length,
+        x_posts: s.xPosts.length,
+        forums: s.forums.length,
         ...(s.section === 'Top News' && s.cluster ? { rank: s.cluster } : {}), // the cluster's position
       },
-      extra: { pml: s.pml, lead: s.lead, section: s.section, cite: s.cite, forum_urls: s.forums, socials: s.socials, permalink: `https://www.techmeme.com/${s.pml.slice(0, 6)}/${s.pml.slice(6)}#a${s.pml}` },
+      extra: {
+        pml: s.pml,
+        lead: s.lead,
+        section: s.section,
+        cite: s.cite,
+        forum_urls: s.forums,
+        socials: s.socials,
+        permalink: `https://www.techmeme.com/${s.pml.slice(0, 6)}/${s.pml.slice(6)}#a${s.pml}`,
+      },
     }));
     for (const r of rows) {
       if (onHome.has(r.pml) || new Date(r.published_at) < ctx.since) continue;
@@ -121,13 +146,36 @@ export default {
         url: r.url,
         published_at: r.published_at,
         engagement: {},
-        extra: { pml: r.pml, section: 'River', cite: r.cite, permalink: `https://www.techmeme.com/${r.pml.slice(0, 6)}/${r.pml.slice(6)}#a${r.pml}` },
+        extra: {
+          pml: r.pml,
+          section: 'River',
+          cite: r.cite,
+          permalink: `https://www.techmeme.com/${r.pml.slice(0, 6)}/${r.pml.slice(6)}#a${r.pml}`,
+        },
       });
     }
 
     const subfeeds = [
-      { id: 'homepage', ok: home.ok && stories.length > 0, error: home.ok ? (stories.length ? null : 'empty_parse') : home.error, parsed: stories.length, emitted: stories.length, newest_entry_at: null },
-      { id: 'river', ok: river.ok && rows.length > 0, error: river.ok ? (rows.length ? null : 'empty_parse') : river.error, parsed: rows.length, emitted: items.length - stories.length, newest_entry_at: rows.map((r) => r.published_at).sort().at(-1) ?? null },
+      {
+        id: 'homepage',
+        ok: home.ok && stories.length > 0,
+        error: home.ok ? (stories.length ? null : 'empty_parse') : home.error,
+        parsed: stories.length,
+        emitted: stories.length,
+        newest_entry_at: null,
+      },
+      {
+        id: 'river',
+        ok: river.ok && rows.length > 0,
+        error: river.ok ? (rows.length ? null : 'empty_parse') : river.error,
+        parsed: rows.length,
+        emitted: items.length - stories.length,
+        newest_entry_at:
+          rows
+            .map((r) => r.published_at)
+            .sort()
+            .at(-1) ?? null,
+      },
     ];
     return {
       items,
