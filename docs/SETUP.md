@@ -1,0 +1,45 @@
+# Setup
+
+How to run Morning Brief yourself: locally first, then with a database. How it works is in [DESIGN.md](DESIGN.md); what is stored where is §7.3.
+
+## 1. Run it locally
+
+1. Install Node 22 or newer, then `npm ci`.
+2. `npm test` runs the fixture tests: no network, no keys.
+3. **Your profile.** Copy `interests.example.md` to `interests.md` (git-ignored) and edit it:
+   - `Strong interest in`, `Some interest in` and `Avoid`: comma-separated topics. The judge scores each story's relevance against them.
+   - `Tone`: what kind of sources you prefer.
+   - `Subscriptions`: news sites you can read past their paywall (domains, comma-separated, or nothing). A news story links to one of them when it covered the story.
+
+   Without `interests.md`, local runs use the example and say so.
+4. **Keys.** Copy `.env.example` to `.env` (git-ignored) and fill it in:
+   - `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_API_KEY`: an Azure OpenAI resource with a deployment named `gpt-6-luna` (the judge and the bulk steps, `LLM.models` in `engine/config.mjs`).
+   - `GEMINI_API_KEY`: the backup judge (Gemini Flash-Lite, free tier, from Google AI Studio).
+   - `HF_TOKEN` (optional): a free read-only Hugging Face token, for a higher rate limit.
+5. Run it:
+   - `node engine/run.mjs --no-llm`: the sources only, free. It prints each stream's health.
+   - `node engine/run.mjs`: a full dry run, about $0.03-0.04 of GPT-6 Luna. The report is `out/runs/<edition>/report.html`, the brief `edition.json`, and state is kept in `out/state/`.
+   - `node engine/run.mjs --publish`: the daily run. It skips a day already published, and stores the edition, a run summary and state. Without database keys the store is `out/store/`.
+
+DESIGN §7.6 lists more options (replays, `--from`, `--until`).
+
+## 2. The database (Supabase, free)
+
+Published runs, the site and your ratings share a Postgres database on Supabase's free plan, reached over its REST API.
+
+1. **Create a project** at [supabase.com](https://supabase.com) on the Free plan, in a region near where it runs (an East US region suits GitHub Actions and Netlify's default function region). Keep the database password in a password manager; the app never uses it.
+2. **Create the tables.** In the dashboard, open **SQL Editor**, then **New query**. Paste all of [`db/schema.sql`](../db/schema.sql) and click **Run**. It says "Success. No rows returned.", and **Table Editor** shows `editions`, `runs`, `state`, `settings`, `feedback`, `label_days` and `evals`. Running it again is safe.
+3. **Copy two values** into `.env`:
+   - `SUPABASE_URL`: the project URL, `https://<project-ref>.supabase.co`, from **Project Settings → Data API** or the **Connect** dialog. The form ending in `/rest/v1` works too.
+   - `SUPABASE_SECRET_KEY`: a secret key (`sb_secret_…`) from **Project Settings → API Keys → Secret keys**. Not the publishable key, and not the legacy `service_role` key.
+
+   Only the server side ever holds this key: your machine, GitHub Actions and the Netlify functions. The tables have row-level security on with no policies, so the publishable key reads nothing.
+4. `node tools/store.mjs check` confirms that the key reaches every table and that a write the size of a day's state goes through. It's free.
+5. `node tools/store.mjs push-profile` uploads `interests.md`. Published runs read your profile from the database, so run this again after you edit the file, or edit the `profile` row in the `settings` table directly.
+6. `node engine/run.mjs --publish` now publishes to Supabase. `--store files` publishes to `out/store/` instead.
+
+A free project pauses after 7 days without activity. The daily run keeps it awake; if it does pause, restore it from the dashboard.
+
+## 3. Deploy: the daily schedule and the phone site
+
+Coming with M1's second part: GitHub Actions runs the engine each morning, a Netlify scheduled function triggers it, and Netlify serves the site. This section will list the secrets and steps.

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { OUTLETS } from '../../engine/config.mjs';
 import { makeItem } from '../../engine/lib/item.mjs';
 import { memoryIndex } from '../../engine/lib/memory.mjs';
 import { titleIndex } from '../../engine/lib/models.mjs';
@@ -158,7 +159,11 @@ test('named models carry when each was first listed: from grouping, official ids
   assert.match(s.members[0].date, /^20\d\d-/);
 });
 
-test('a news story links to the outlet you can read best, and the original stays as a second link', () => {
+test('a news story links to the outlet you can read best, and the original stays as a second link', (t) => {
+  OUTLETS.yours = ['nytimes.com']; // the profile's Subscriptions line
+  t.after(() => {
+    OUTLETS.yours = [];
+  });
   const tm = (f) =>
     item({
       source: 'techmeme',

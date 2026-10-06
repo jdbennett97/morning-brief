@@ -233,7 +233,14 @@ export const LLM = {
   billed: { maxOutputTokens: 40_000, maxCostPerRunUsd: 1.0 },
 };
 
-export const PROFILE_PATH = 'interests.md'; // Strong / Some / Avoid / Tone lines (§5.2)
+// The reader profile (§5.2): Strong / Some / Avoid / Tone / Subscriptions lines. It is personal, so it
+// is git-ignored; a published run reads it from the store (the settings table on Supabase). Without
+// it, local runs use the shipped example.
+export const PROFILE_PATH = 'interests.md';
+export const PROFILE_EXAMPLE = 'interests.example.md';
+
+// The store (lib/store.mjs): the files backend's folder, and how many days of state it keeps.
+export const STORE = { dir: 'out/store', stateKeepDays: 14 };
 
 // AINews extraction (§3.2 step 1): an issue is cut into parts of about partChars at its section
 // headings (issues run 20-31K characters: 2-3 parts), one call per part, at most maxEvents each.
@@ -276,9 +283,9 @@ export const SELECT = {
 export const CARDS = { articleChars: 6000, fallbackUrls: 2 };
 
 // Outlets for a news story's link (lib/outlets.mjs). Of the outlets that covered a story, it links
-// to one you can read: `yours` (subscriptions),
-// then `known` established outlets, then any other site, and `paywall` sites last (hard paywalls,
-// and sites your "Couldn't open" labels flagged). A subdomain counts as its parent. Edit freely.
+// to one you can read: `yours` (your subscriptions, from the profile's Subscriptions line, set at
+// startup), then `known` established outlets, then any other site, and `paywall` sites last (hard
+// paywalls, and sites "Couldn't open" labels flagged). A subdomain counts as its parent. Edit freely.
 export const OUTLETS = {
   yours: [],
   paywall: [

@@ -2,8 +2,9 @@
 // health, entries deferred by per-feed caps, story memory (shown cards) and listed overflow
 // headlines.
 //
-// M0b/M0c dev runs keep state in out/state/ (git-ignored). From M1 the published run uses
-// data/state/, written only when an edition is published (§7.3). Replay runs never save.
+// A published run (--publish) keeps state in the store (lib/store.mjs), saved with each edition.
+// Dev runs keep it in a folder, out/state/ by default (git-ignored). Either way it is written only
+// when an edition is published or a dev run completes (§7.3). Replay runs never save.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,16 +26,38 @@ function readJson(file, fallback) {
   }
 }
 
-export function loadState(dir) {
-  const read = (name) => (dir ? readJson(path.join(dir, FILES[name]), {}) : {});
+/** The state from its saved documents ({ seen, health, deferred, stories, listed }; missing ones start empty). */
+export function stateFromDocs(docs = {}, dir = null) {
   return {
     dir,
-    seen: Object.fromEntries(Object.entries(read('seen')).map(([k, v]) => [k, new Set(v)])),
-    health: read('health'),
-    deferred: read('deferred'),
-    stories: read('stories'),
-    listed: read('listed'),
+    seen: Object.fromEntries(Object.entries(docs.seen ?? {}).map(([k, v]) => [k, new Set(v)])),
+    health: docs.health ?? {},
+    deferred: docs.deferred ?? {},
+    stories: docs.stories ?? {},
+    listed: docs.listed ?? {},
   };
+}
+
+/** The documents to save, with each seen-set as a sorted array. */
+export function stateToDocs(state) {
+  return {
+    seen: Object.fromEntries(
+      Object.keys(state.seen)
+        .sort()
+        .map((k) => [k, [...state.seen[k]].sort()]),
+    ),
+    health: state.health,
+    deferred: state.deferred,
+    stories: state.stories ?? {},
+    listed: state.listed ?? {},
+  };
+}
+
+export function loadState(dir) {
+  const docs = dir
+    ? Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, readJson(path.join(dir, file), {})]))
+    : {};
+  return stateFromDocs(docs, dir);
 }
 
 /**
@@ -54,7 +77,7 @@ export function openSeen(state, key) {
   };
 }
 
-/** One record per line, sorted by key, so the file diffs well in git (stories.json, §7.3). */
+/** One record per line, sorted by key, so the file is easy to read and diff (stories.json, §7.3). */
 const perLine = (obj) =>
   `{\n${Object.keys(obj)
     .sort()
@@ -64,16 +87,12 @@ const perLine = (obj) =>
 export function saveState(state, dir = state.dir) {
   if (!dir) throw new Error('saveState needs a directory');
   fs.mkdirSync(dir, { recursive: true });
-  const seen = Object.fromEntries(
-    Object.keys(state.seen)
-      .sort()
-      .map((k) => [k, [...state.seen[k]].sort()]),
-  );
-  fs.writeFileSync(path.join(dir, FILES.seen), `${JSON.stringify(seen, null, 1)}\n`);
-  fs.writeFileSync(path.join(dir, FILES.health), `${JSON.stringify(state.health, null, 1)}\n`);
-  fs.writeFileSync(path.join(dir, FILES.deferred), `${JSON.stringify(state.deferred, null, 1)}\n`);
-  fs.writeFileSync(path.join(dir, FILES.stories), perLine(state.stories ?? {}));
-  fs.writeFileSync(path.join(dir, FILES.listed), perLine(state.listed ?? {}));
+  const docs = stateToDocs(state);
+  fs.writeFileSync(path.join(dir, FILES.seen), `${JSON.stringify(docs.seen, null, 1)}\n`);
+  fs.writeFileSync(path.join(dir, FILES.health), `${JSON.stringify(docs.health, null, 1)}\n`);
+  fs.writeFileSync(path.join(dir, FILES.deferred), `${JSON.stringify(docs.deferred, null, 1)}\n`);
+  fs.writeFileSync(path.join(dir, FILES.stories), perLine(docs.stories));
+  fs.writeFileSync(path.join(dir, FILES.listed), perLine(docs.listed));
 }
 
 /** Every model id the OpenRouter and HF org seen-sets know, normalized (for version bumps, §3.6). */

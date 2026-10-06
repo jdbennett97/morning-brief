@@ -1,7 +1,10 @@
 # Secrets: never commit
 .env
 
-# Local run output (probe recordings, per-run stage outputs)
+# Your reader profile (copy interests.example.md)
+interests.md
+
+# Local run output (probe recordings, per-run stage outputs, the files store)
 out/
 
 node_modules/

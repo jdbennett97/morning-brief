@@ -18,27 +18,41 @@
 //   --judge-model <id> judge with another model, with the judge's request cap: a Gemini id (gemini-3.7-flash)
 //                      or an Azure deployment (azure:gpt-6-sol; needs AZURE_OPENAI_ENDPOINT and _API_KEY in .env)
 //   --judge-effort <e> the judge's reasoning effort: low, medium or high (default LLM.thinking.judge)
+//
+// The daily run (docs/DESIGN.md §7.2-7.3):
+//   --publish          skip if today's edition is already published (ok or degraded); otherwise take
+//                      state and the profile from the store and write the edition, the run summary
+//                      and state back. The store is Supabase when SUPABASE_URL and SUPABASE_SECRET_KEY
+//                      are set, else out/store/.
+//   --force            run even if today's edition is published (it starts from the last published
+//                      edition's state, so today's own stories aren't repeats)
+//   --trigger <name>   what started the run: netlify, schedule (the backup cron) or manual (default)
+//   --store <backend>  files or supabase, instead of choosing by the keys
 // State is saved only by a run that didn't fail, ran fetch itself (not --from) and got as far as
 // remember, so a run that stops early can't mark releases seen without remembering what it showed
-// (a --no-llm run saves once normalize is done).
-// Exit code: 0 ok, 2 some sources failed, 3 the edition failed, 1 crash.
+// (a --no-llm run saves once normalize is done). A published run also stores its edition (a failed
+// one never replaces an edition already published that day) and its run summary, even a crash's.
+// Exit code: 0 ok (or already published), 2 some sources failed, 3 the edition failed, 1 crash.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { HTTP, LLM, PROFILE_PATH, UA } from './config.mjs';
+import { HTTP, LLM, OUTLETS, UA } from './config.mjs';
 import { createHttp } from './lib/http.mjs';
 import { createLlm } from './lib/llm.mjs';
-import { loadProfile } from './lib/profile.mjs';
+import { parseProfile, readProfileFile } from './lib/profile.mjs';
+import { costOf, publish, secondsSince, triggerNotice } from './lib/publish.mjs';
 import { loadState, saveState } from './lib/state.mjs';
 import { runStatus } from './lib/status.mjs';
+import { openStore, PUBLISHED } from './lib/store.mjs';
 import { editionDate, windowStart } from './lib/time.mjs';
 
 const STAGES = ['fetch', 'extract', 'normalize', 'group', 'assemble', 'judge', 'select', 'cards', 'remember', 'report'];
 const NO_LLM = ['fetch', 'normalize', 'report'];
 const STAGES_DIR = fileURLToPath(new URL('./stages/', import.meta.url));
 const fileOf = (dir, name) => path.join(dir, `${String(STAGES.indexOf(name) + 1).padStart(2, '0')}-${name}.json`);
+const TRIGGERS = ['netlify', 'schedule', 'manual'];
 
 const { values: opt } = parseArgs({
   options: {
@@ -55,6 +69,10 @@ const { values: opt } = parseArgs({
     'backup-judge': { type: 'boolean', default: false },
     'judge-model': { type: 'string' },
     'judge-effort': { type: 'string' },
+    publish: { type: 'boolean', default: false },
+    force: { type: 'boolean', default: false },
+    trigger: { type: 'string', default: 'manual' },
+    store: { type: 'string' },
   },
 });
 
@@ -71,106 +89,170 @@ function recordingTime(dir) {
 
 async function main() {
   if (fs.existsSync('.env')) process.loadEnvFile('.env');
+  const startedAt = new Date();
   const stages = opt['no-llm'] ? NO_LLM : STAGES;
   for (const k of ['until', 'from'])
     if (opt[k] && !stages.includes(opt[k])) throw new Error(`--${k} ${opt[k]}: not a stage (${stages.join(', ')})`);
+  if (!TRIGGERS.includes(opt.trigger)) throw new Error(`--trigger ${opt.trigger}: use ${TRIGGERS.join(', ')}`);
+  if (!opt.publish && (opt.force || opt.store)) throw new Error('--force and --store go with --publish');
+  if (opt.publish && ['state', 'no-llm', 'no-state-write', 'save-state'].some((k) => opt[k]))
+    throw new Error('--publish keeps state in the store (no --state, --no-llm, --no-state-write or --save-state)');
   const replay = Boolean(opt.replay);
   if (replay && !fs.existsSync(opt.replay)) throw new Error(`replay dir not found: ${opt.replay}`);
+  if (replay && opt.publish && opt.store !== 'files') throw new Error('a replay publishes only to --store files');
+  // An edition and its state advance together, so a published run runs every stage. Only a replay
+  // into --store files may start later, to publish saved outputs for free (without state).
+  if (opt.publish && !replay && (opt.from || opt.until))
+    throw new Error('--publish runs every stage (no --from or --until), so the edition and its state advance together');
   const now = opt.now ? new Date(opt.now) : (replay && recordingTime(opt.replay)) || new Date();
   if (Number.isNaN(now.getTime())) throw new Error('could not determine the run time; pass --now <iso>');
   const edition = editionDate(now);
-  let outDir =
-    opt.out ??
-    path.join('out', 'runs', replay ? `${edition}-replay-${path.basename(path.resolve(opt.replay))}` : edition);
-  if (opt.from && !fs.existsSync(outDir))
-    throw new Error(`--from needs the earlier run's folder: ${outDir} not found (pass --out)`);
-  // Another live run of the same edition gets its own folder: the earlier run already advanced
-  // state, so overwriting its outputs and recordings would lose what it found.
-  if (!replay && !opt.out && !opt.from && fs.existsSync(outDir))
-    outDir = `${outDir}-${now.toISOString().slice(11, 19).replace(/:/g, '')}`;
-  fs.mkdirSync(outDir, { recursive: true });
 
-  const stateDir = opt.state ?? (replay ? null : path.join('out', 'state'));
-  const state = loadState(stateDir);
-  const http = createHttp({
-    mode: replay ? 'replay' : 'live',
-    dir: replay ? opt.replay : path.join(outDir, 'http'),
-    userAgent: UA,
-    ...HTTP,
-  });
-  if (!replay && !opt.from)
-    fs.writeFileSync(path.join(outDir, 'http', 'run.json'), JSON.stringify({ at: now.toISOString() }));
-  if (opt['judge-model']) {
-    LLM.maxRequestsPerRun[opt['judge-model']] ??= LLM.maxRequestsPerRun[LLM.models.judge];
-    LLM.models.judge = opt['judge-model'];
-  }
-  if (opt['judge-effort']) {
-    if (!['low', 'medium', 'high'].includes(opt['judge-effort']))
-      throw new Error(`--judge-effort ${opt['judge-effort']}: use low, medium or high`);
-    LLM.thinking.judge = opt['judge-effort'];
-  }
-  const llm = opt['no-llm']
-    ? null
-    : createLlm({
-        apiKey: process.env.GEMINI_API_KEY,
-        azure: { endpoint: process.env.AZURE_OPENAI_ENDPOINT, apiKey: process.env.AZURE_OPENAI_API_KEY },
-        dir: path.join(outDir, 'llm'),
-      });
-
-  const ctx = {
-    edition,
-    now,
-    since: windowStart(now, null),
-    replay,
-    outDir,
-    http,
-    llm,
-    state,
-    profile: opt['no-llm'] ? null : loadProfile(PROFILE_PATH),
-    only: opt.only ? opt.only.split(',').map((s) => s.trim()) : null,
-    backupJudge: opt['backup-judge'],
-  };
-  console.log(
-    `Edition ${edition} · ${replay ? `replay of ${opt.replay}` : 'live'} · window from ${ctx.since.toISOString()}${opt.from ? ` · from ${opt.from}` : ''}`,
-  );
-
-  const outputs = {};
-  const start = opt.from ? stages.indexOf(opt.from) : 0;
-  let stopped = false;
-  for (const [i, name] of stages.entries()) {
-    if (name === 'report') break; // runs last, once the status is known
-    if (i < start) {
-      outputs[name] = JSON.parse(fs.readFileSync(fileOf(outDir, name), 'utf8'));
-      continue;
+  // A published run skips a day already published, and starts from the last published edition and
+  // the state saved with it (§7.3): not from a failed day, or from state whose edition never landed.
+  const store = opt.publish ? openStore({ backend: opt.store }) : null;
+  let llm = null;
+  let current = 'setup';
+  try {
+    let today = null;
+    let last = null;
+    if (store) {
+      today = await store.getEdition(edition);
+      if (PUBLISHED.includes(today?.status) && !opt.force) {
+        console.log(
+          `Edition ${edition} is already published (${today.status}, from ${today.trigger}); nothing to do (--force runs it again).`,
+        );
+        return 0;
+      }
+      last = await store.lastEdition(edition);
     }
-    const stage = (await import(pathToFileURL(path.join(STAGES_DIR, `${name}.mjs`)).href)).default;
-    const t0 = Date.now();
-    outputs[name] = await stage.run(ctx, outputs);
-    fs.writeFileSync(fileOf(outDir, name), JSON.stringify(outputs[name], null, 1));
-    console.log(`  ${name}: ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-    if (opt.until === name) {
-      stopped = true;
-      break;
+
+    let outDir =
+      opt.out ??
+      path.join('out', 'runs', replay ? `${edition}-replay-${path.basename(path.resolve(opt.replay))}` : edition);
+    if (opt.from && !fs.existsSync(outDir))
+      throw new Error(`--from needs the earlier run's folder: ${outDir} not found (pass --out)`);
+    // Another live run of the same edition gets its own folder: the earlier run already advanced
+    // state, so overwriting its outputs and recordings would lose what it found.
+    if (!replay && !opt.out && !opt.from && fs.existsSync(outDir))
+      outDir = `${outDir}-${now.toISOString().slice(11, 19).replace(/:/g, '')}`;
+    fs.mkdirSync(outDir, { recursive: true });
+
+    const stateDir = store ? null : (opt.state ?? (replay ? null : path.join('out', 'state')));
+    const saved = store && last ? await store.loadState(last.edition) : null;
+    const state = store ? (saved?.state ?? loadState(null)) : loadState(stateDir);
+    const http = createHttp({
+      mode: replay ? 'replay' : 'live',
+      dir: replay ? opt.replay : path.join(outDir, 'http'),
+      userAgent: UA,
+      ...HTTP,
+    });
+    if (!replay && !opt.from)
+      fs.writeFileSync(path.join(outDir, 'http', 'run.json'), JSON.stringify({ at: now.toISOString() }));
+    if (opt['judge-model']) {
+      LLM.maxRequestsPerRun[opt['judge-model']] ??= LLM.maxRequestsPerRun[LLM.models.judge];
+      LLM.models.judge = opt['judge-model'];
     }
-  }
+    if (opt['judge-effort']) {
+      if (!['low', 'medium', 'high'].includes(opt['judge-effort']))
+        throw new Error(`--judge-effort ${opt['judge-effort']}: use low, medium or high`);
+      LLM.thinking.judge = opt['judge-effort'];
+    }
+    llm = opt['no-llm']
+      ? null
+      : createLlm({
+          apiKey: process.env.GEMINI_API_KEY,
+          azure: { endpoint: process.env.AZURE_OPENAI_ENDPOINT, apiKey: process.env.AZURE_OPENAI_API_KEY },
+          dir: path.join(outDir, 'llm'),
+        });
 
-  ctx.status = runStatus(outputs, llm?.log);
-  if (outputs.normalize)
-    outputs.report = await (
-      await import(pathToFileURL(path.join(STAGES_DIR, 'report.mjs')).href)
-    ).default.run(ctx, outputs);
-  else if (outputs.fetch) printHealth(outputs.fetch);
+    const profile = opt['no-llm'] ? null : parseProfile(store ? await store.getProfile() : readProfileFile());
+    if (profile) OUTLETS.yours = profile.subscriptions; // stories link to an outlet you can open first
 
-  const complete = opt['no-llm'] ? !stopped || opt.until === 'normalize' : Boolean(outputs.remember) && start === 0;
-  const mayWrite = stateDir && !opt['no-state-write'] && (!replay || opt['save-state']);
-  if (mayWrite && complete && ctx.status.status !== 'failed') saveState(state, stateDir);
-  else if (mayWrite)
+    const ctx = {
+      edition,
+      now,
+      since: windowStart(now, last?.generated_at ?? null),
+      replay,
+      outDir,
+      http,
+      llm,
+      state,
+      profile,
+      trigger: opt.trigger,
+      only: opt.only ? opt.only.split(',').map((s) => s.trim()) : null,
+      backupJudge: opt['backup-judge'],
+    };
     console.log(
-      `  State not saved (${ctx.status.status === 'failed' ? 'the edition failed' : start > 0 ? 'resumed with --from' : 'the run stopped before remember'}).`,
+      `Edition ${edition} · ${replay ? `replay of ${opt.replay}` : 'live'} · window from ${ctx.since.toISOString()}${opt.from ? ` · from ${opt.from}` : ''}`,
     );
-  console.log(`Outputs in ${outDir}`);
-  if (ctx.status.status === 'failed') return 3;
-  return outputs.fetch?.health.some((h) => !h.ok) ? 2 : 0;
+    if (store)
+      console.log(
+        `  ${store.backend} store · ${saved ? `state saved with ${saved.edition}` : 'no saved state (a bootstrap run)'}${last ? ` · last edition ${last.edition} (${last.trigger})` : ''}`,
+      );
+
+    const outputs = {};
+    const start = opt.from ? stages.indexOf(opt.from) : 0;
+    let stopped = false;
+    for (const [i, name] of stages.entries()) {
+      if (name === 'report') break; // runs last, once the status is known
+      if (i < start) {
+        outputs[name] = JSON.parse(fs.readFileSync(fileOf(outDir, name), 'utf8'));
+        continue;
+      }
+      current = name;
+      const stage = (await import(pathToFileURL(path.join(STAGES_DIR, `${name}.mjs`)).href)).default;
+      const t0 = Date.now();
+      outputs[name] = await stage.run(ctx, outputs);
+      fs.writeFileSync(fileOf(outDir, name), JSON.stringify(outputs[name], null, 1));
+      console.log(`  ${name}: ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+      if (opt.until === name) {
+        stopped = true;
+        break;
+      }
+    }
+
+    current = 'report';
+    ctx.status = runStatus(outputs, llm?.log);
+    const notice = store && triggerNotice(opt.trigger, last);
+    if (notice) ctx.status.reasons.push(notice);
+    if (outputs.normalize)
+      outputs.report = await (
+        await import(pathToFileURL(path.join(STAGES_DIR, 'report.mjs')).href)
+      ).default.run(ctx, outputs);
+    else if (outputs.fetch) printHealth(outputs.fetch);
+
+    const complete = opt['no-llm'] ? !stopped || opt.until === 'normalize' : Boolean(outputs.remember) && start === 0;
+    if (store) {
+      current = 'publish';
+      await publish(store, ctx, outputs, { today, complete, startedAt });
+    } else {
+      const mayWrite = stateDir && !opt['no-state-write'] && (!replay || opt['save-state']);
+      if (mayWrite && complete && ctx.status.status !== 'failed') saveState(state, stateDir);
+      else if (mayWrite)
+        console.log(
+          `  State not saved (${ctx.status.status === 'failed' ? 'the edition failed' : start > 0 ? 'resumed with --from' : 'the run stopped before remember'}).`,
+        );
+    }
+    console.log(`Outputs in ${outDir}`);
+    if (ctx.status.status === 'failed') return 3;
+    return outputs.fetch?.health.some((h) => !h.ok) ? 2 : 0;
+  } catch (e) {
+    if (store)
+      await store
+        .addRun({
+          edition,
+          started_at: startedAt.toISOString(),
+          trigger: opt.trigger,
+          status: 'crash',
+          published: false,
+          duration_s: secondsSince(startedAt),
+          cost_usd: costOf(llm),
+          summary: { stage: current, error: String(e?.message ?? e) },
+        })
+        .catch((err) => console.error(`  Could not store the crash: ${err.message}`));
+    throw e;
+  }
 }
 
 function printHealth(fetch) {

@@ -1,35 +1,33 @@
 #!/usr/bin/env node
-// The engine against your labels (data/labels/README.md) and the grouping gold set.
+// The engine against your labels (docs/LABELS.md) and the grouping gold set.
 //
 //   node tools/eval.mjs <run dir> [<run dir> ...]   labels vs the run's picks (gates L2-L5), misses and junk by likely cause
-//   node tools/eval.mjs grouping <run dir> [...]    grouping vs data/labels/gold-groups.json (gate 1)
+//   node tools/eval.mjs grouping <run dir> [...]    grouping vs data/gold-groups.json (gate 1)
 //   node tools/eval.mjs repeats <run dir> [...]     L7: stories shown on one day that repeat an earlier day's (runs made in order)
 //   node tools/eval.mjs streams <run dir> [...]     stream ablation: your must/want stories that only one stream found
 //
-// Labels map onto a run's stories through shared member URLs, so a run with different grouping
-// or prompts is scored on the same labels; a story that mixes labeled stories takes the highest
-// label. Every labels run appends its numbers to data/labels/eval-history.jsonl.
+// Labels come from the store (lib/store.mjs: Supabase when its keys are set, else out/store/).
+// They map onto a run's stories through shared member URLs, so a run with different grouping or
+// prompts is scored on the same labels; a story that mixes labeled stories takes the highest
+// label. Every labels run adds its numbers to the store's evals.
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { OUTLETS } from '../engine/config.mjs';
 import { canon } from '../engine/lib/canon.mjs';
 import { hostOf } from '../engine/lib/item.mjs';
 import { outletTier } from '../engine/lib/outlets.mjs';
+import { parseProfile } from '../engine/lib/profile.mjs';
+import { openStore } from '../engine/lib/store.mjs';
 
-const LABELS = path.join('data', 'labels');
+if (fs.existsSync('.env')) process.loadEnvFile('.env');
+const store = openStore();
+const GOLD = path.join('data', 'gold-groups.json');
 const RANK = { no: 0, meh: 1, want: 2, must: 3 };
 const CLEARED = new Set(['big', 'worth', 'lane', 'overflow', 'unranked']);
 const CARD = new Set(['big', 'worth', 'lane']);
 const isCard = (p) => CARD.has(p.placement) && !p.overflowed; // Worth past the card cap is a headline in the overflow list
 const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
-const readJsonl = (f) =>
-  fs.existsSync(f)
-    ? fs
-        .readFileSync(f, 'utf8')
-        .split('\n')
-        .filter((l) => l.trim())
-        .map((l) => JSON.parse(l))
-    : [];
 const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : 'n/a');
 const short = (s, n = 90) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
@@ -67,11 +65,11 @@ function labelLookup(labels) {
   };
 }
 
-function evalRun(runDir) {
+async function evalRun(runDir) {
   const fetch = read(path.join(runDir, '01-fetch.json'));
   const day = fetch.edition;
-  const labels = readJsonl(path.join(LABELS, 'labels.jsonl')).filter((l) => l.day === day);
-  const dayRow = readJsonl(path.join(LABELS, 'days.jsonl')).find((d) => d.day === day);
+  const labels = await store.labels(day);
+  const dayRow = (await store.getLabelDay(day))?.data;
   if (!labels.length) {
     console.log(`${day}: no labels yet (${runDir})`);
     return null;
@@ -197,15 +195,16 @@ function evalRun(runDir) {
   }
   if (unlabeledShown.length)
     console.log(`  ${unlabeledShown.length} shown stories have no label yet (a top-up batch would cover them)`);
-  fs.appendFileSync(
-    path.join(LABELS, 'eval-history.jsonl'),
-    `${JSON.stringify({ at: new Date().toISOString(), day, run: runDir.replace(/\\/g, '/'), judge_version: judge.judge_version, ...m, l5 })}\n`,
-  );
+  await store.addEval({
+    at: new Date().toISOString(),
+    day,
+    data: { run: runDir.replace(/\\/g, '/'), judge_version: judge.judge_version, ...m, l5 },
+  });
   return m;
 }
 
 function evalGrouping(runDir) {
-  const gold = read(path.join(LABELS, 'gold-groups.json'));
+  const gold = read(GOLD);
   const day = read(path.join(runDir, '01-fetch.json')).edition;
   const g = gold[day];
   if (!g) {
@@ -348,14 +347,14 @@ function evalRepeats(runDirs) {
  * drop; official streams (OpenRouter, HF orgs, Lab Watch) are judged by L1 instead. Stories
  * screening dropped count too, since a stream can find what the engine then throws away.
  */
-function evalStreams(runDirs) {
+async function evalStreams(runDirs) {
   const OFFICIAL = new Set(['openrouter', 'hf_orgs', 'labwatch']);
   const found = {};
   const unique = {};
   let total = 0;
   for (const dir of runDirs) {
     const day = read(path.join(dir, '01-fetch.json')).edition;
-    const labels = readJsonl(path.join(LABELS, 'labels.jsonl')).filter((l) => l.day === day);
+    const labels = await store.labels(day);
     if (!labels.length) {
       console.log(`${day}: no labels yet (${dir})`);
       continue;
@@ -411,8 +410,16 @@ if (args[0] === 'grouping' && args.length > 1) {
     );
   }
 } else if (args[0] === 'repeats' && args.length > 1) evalRepeats(args.slice(1));
-else if (args[0] === 'streams' && args.length > 1) evalStreams(args.slice(1));
-else if (args.length) args.forEach(evalRun);
+else if (args.length)
+  // exitCode rather than a throw: exiting with open fetch connections trips a libuv assertion on Windows.
+  await (async () => {
+    if (args[0] === 'streams') return evalStreams(args.slice(1));
+    OUTLETS.yours = parseProfile(await store.getProfile()).subscriptions; // "links you couldn't open" vs your outlets
+    for (const dir of args) await evalRun(dir);
+  })().catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  });
 else {
   console.error(
     'usage: node tools/eval.mjs <run dir> ... | grouping <run dir> ... | repeats <run dir> ... | streams <run dir> ...',

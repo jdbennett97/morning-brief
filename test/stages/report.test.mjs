@@ -186,7 +186,12 @@ test('report (no LLM): status, streams, a failing source, a stale feed notice, t
 });
 
 test('edition: the headline list carries each story\'s summary; "didn\'t make the cut" skips stories listed today or on an earlier day', () => {
-  const st = (id) => ({ story_id: id, headline: `H ${id}`, primary: { url: `https://a.com/${id}` } });
+  const st = (id) => ({
+    story_id: id,
+    headline: `H ${id}`,
+    primary: { url: `https://a.com/${id}` },
+    member_urls: [`https://a.com/${id}`],
+  });
   const j = (id) => ({ importance_reason: `r ${id}`, event_type: 'research', matched_interest: 'strong: x' });
   const sel = {
     placements: {
@@ -235,12 +240,14 @@ test('edition: the headline list carries each story\'s summary; "didn\'t make th
       cleared: false,
       followup: null,
       reason: 'I2·R5 · r l',
+      scores: { importance: 2, relevance: 5 },
       text_read: true,
+      urls: ['https://a.com/l'],
     },
   ]);
   assert.deepEqual(
-    e.below_cut.map((x) => x.id),
-    ['c'],
+    e.below_cut.map((x) => [x.id, x.scores, x.urls]),
+    [['c', { importance: 2, relevance: 3 }, ['https://a.com/c']]],
   );
 });
 

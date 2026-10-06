@@ -8,7 +8,7 @@ indent_size = 2
 insert_final_newline = true
 trim_trailing_whitespace = true
 
-# Recorded responses and labels stay byte for byte as saved
+# Recorded responses and the grouping gold set stay byte for byte as saved
 [{data/**,test/fixtures/**}]
 insert_final_newline = false
 trim_trailing_whitespace = false

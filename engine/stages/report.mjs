@@ -2,7 +2,9 @@
 // notices, the funnel, the tiers, a below-bar table with I·R and reasons, the release monitor,
 // source health, and per-call LLM tokens and latency (every call recorded in the run folder,
 // including earlier --from runs). Once cards are written it also writes edition.json, the
-// digest v2 shape the site and email render from M1 (§6.6), with the headline list (D8).
+// digest v2 shape the site renders (§6.6), with the headline list (D8). It returns the edition and
+// the run summary (§6.5) for a --publish run to store. Every story in both carries its member
+// URLs, so a rating or label maps onto any later run's stories.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,6 +28,8 @@ export function buildEdition(ctx, o, status) {
     const j = judged[id];
     return p?.I != null ? `I${p.I}·R${p.R} · ${j?.importance_reason ?? ''}` : '';
   };
+  const urls = (id) => stories.get(id)?.member_urls ?? [];
+  const scores = (id) => ({ importance: sel.placements[id]?.I ?? null, relevance: sel.placements[id]?.R ?? null });
   const listed = new Set(sel.tiers.list ?? []);
   const belowCut = Object.entries(sel.placements)
     .filter(
@@ -39,7 +43,14 @@ export function buildEdition(ctx, o, status) {
     )
     .sort(([, a], [, b]) => b.I + b.R - (a.I + a.R))
     .slice(0, 5)
-    .map(([id]) => ({ id, headline: stories.get(id).headline, url: stories.get(id).primary.url, reason: reason(id) }));
+    .map(([id]) => ({
+      id,
+      headline: stories.get(id).headline,
+      url: stories.get(id).primary.url,
+      reason: reason(id),
+      scores: scores(id),
+      urls: urls(id),
+    }));
   return {
     schema: 2,
     edition: ctx.edition,
@@ -57,7 +68,7 @@ export function buildEdition(ctx, o, status) {
     tiers: ['big', 'worth', 'lane'].map((t) => ({
       id: t,
       title: TIER_TITLES[t],
-      stories: cards.filter((c) => c.tier === t),
+      stories: cards.filter((c) => c.tier === t).map((c) => ({ ...c, urls: urls(c.story_id) })),
     })),
     list: (o.cards?.list ?? []).map((x) => ({
       id: x.story_id,
@@ -68,14 +79,93 @@ export function buildEdition(ctx, o, status) {
       cleared: x.cleared,
       followup: x.followup ?? null,
       reason: reason(x.story_id),
+      scores: scores(x.story_id),
       text_read: x.text_read,
+      urls: urls(x.story_id),
     })),
     unranked: (sel.tiers.unranked ?? []).map((id) => ({
       id,
       headline: stories.get(id).headline,
       url: stories.get(id).primary.url,
+      urls: urls(id),
     })),
     below_cut: belowCut,
+  };
+}
+
+/** The run summary (§6.5) the store keeps for every published run, whatever its status. */
+export function buildRunSummary(ctx, o, status) {
+  const sel = o.select;
+  const judged = o.judge?.judged ?? {};
+  const listed = new Set(sel?.tiers.list ?? []);
+  const calls = llmCalls(ctx);
+  const sum = (k) => calls.reduce((s, c) => s + (c[k] ?? 0), 0);
+  return {
+    edition: ctx.edition,
+    replay: Boolean(ctx.replay),
+    window_from: ctx.since.toISOString(),
+    status: status.status,
+    reasons: status.reasons,
+    judge_version: o.judge?.judge_version ?? null,
+    funnel: {
+      raw_items: o.fetch.items.length,
+      units: o.normalize?.stats.units ?? null,
+      stories: o.group?.stats.stories ?? null,
+      dropped_not_ai: o.group?.stats.dropped_not_ai ?? null,
+      dropped_promo: o.group?.stats.dropped_promo ?? null,
+      suppressed_rehash: o.assemble?.stats.suppressed_rehash ?? null,
+      ...sel?.counts,
+    },
+    sources: o.fetch.health.map((h) => ({
+      source: h.source,
+      ok: h.ok,
+      parsed: h.parsed,
+      emitted: h.emitted,
+      ms: h.ms,
+      stale: Boolean(h.stale),
+      newest_entry_at: h.newest_entry_at ?? null,
+      error: h.error ?? null,
+    })),
+    llm: {
+      calls: calls.length,
+      failed: calls.filter((c) => c.error).length,
+      input_tokens: sum('input_tokens'),
+      output_tokens: sum('output_tokens'),
+      thinking_tokens: sum('thinking_tokens'),
+      cost_usd: Number(sum('cost_usd').toFixed(5)),
+      by_call: calls.map((c) => ({
+        stage: c.stage,
+        model: c.model,
+        ms: c.ms,
+        input_tokens: c.input_tokens,
+        output_tokens: c.output_tokens,
+        thinking_tokens: c.thinking_tokens,
+        cost_usd: c.cost_usd,
+        attempts: c.attempts,
+        error: c.error ?? null,
+      })),
+    },
+    sanity: sel?.sanity ?? null,
+    rules: sel?.rules ?? null,
+    release_monitor: sel?.release_monitor ?? [],
+    stories: (o.assemble?.stories ?? []).map((s) => {
+      const p = sel?.placements[s.story_id];
+      const j = judged[s.story_id];
+      return {
+        story_id: s.story_id,
+        headline: s.headline,
+        urls: s.member_urls,
+        band: s.evidence.band,
+        memory: s.memory.status,
+        event_type: j?.event_type ?? null,
+        matched_interest: j?.matched_interest ?? null,
+        importance: p?.I ?? null,
+        relevance: p?.R ?? null,
+        placement: p?.placement ?? null,
+        below_reason: p?.below_reason ?? null,
+        listed: listed.has(s.story_id),
+      };
+    }),
   };
 }
 
@@ -390,6 +480,7 @@ export default {
     fs.writeFileSync(file, renderReport(ctx, outputs, status));
     const edition = outputs.select && outputs.cards ? buildEdition(ctx, outputs, status) : null; // no edition without cards
     if (edition) fs.writeFileSync(path.join(ctx.outDir, 'edition.json'), JSON.stringify(edition, null, 1));
+    const summary = buildRunSummary(ctx, outputs, status);
     const { fetch, normalize } = outputs;
     const failed = fetch.health.filter((h) => !h.ok);
     console.log(
@@ -414,6 +505,6 @@ export default {
         `  LLM: ${llm.length} calls, ${llm.reduce((s, c) => s + c.input_tokens, 0)} in / ${llm.reduce((s, c) => s + c.output_tokens + c.thinking_tokens, 0)} out tokens, ${llm.filter((c) => c.error).length} failed`,
       );
     console.log(`  Report: ${file}`);
-    return { path: file, status: status.status };
+    return { path: file, status: status.status, edition, summary };
   },
 };

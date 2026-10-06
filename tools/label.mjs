@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// Story labels (data/labels/README.md): you rate a day's stories on the labeling page, and the
-// labels tune and test the engine. This tool builds a day's batch from a run folder and imports
-// the labels the page saved.
+// Story labels (docs/LABELS.md): you rate a day's stories on the labeling page, and the labels
+// tune and test the engine. This tool builds a day's batch from a run folder and imports the
+// labels the page saved, both in the store (lib/store.mjs: Supabase when its keys are set, else
+// out/store/).
 //
-//   node tools/label.mjs prepare <run dir>      -> data/labels/batches/<day>.json, and the page's
+//   node tools/label.mjs prepare <run dir>      -> the day's batch in the store, and the page's
 //                                                  documents in out/labels/<day>/ (seeded with ArtifactData)
-//   node tools/label.mjs import <labels doc>    -> data/labels/labels.jsonl and days.jsonl (the day's
-//                                                  rows are replaced, so importing again is safe)
+//   node tools/label.mjs import <labels doc>    -> the day's labels and day row in the store (the day's
+//                                                  labels are replaced, so importing again is safe)
 //
 // A batch is about 40 stories, shuffled: every story the engine shows (cards and the headline
 // list, up to 20), 12 random ones from below the bar, and 5 units screening dropped. It
@@ -16,12 +17,16 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { OUTLETS } from '../engine/config.mjs';
 import { canon } from '../engine/lib/canon.mjs';
 import { accessOf } from '../engine/lib/outlets.mjs';
+import { parseProfile } from '../engine/lib/profile.mjs';
+import { openStore } from '../engine/lib/store.mjs';
 import { truncate } from '../engine/lib/text.mjs';
 import { seededShuffle } from '../engine/stages/judge.mjs';
 
-const LABELS = path.join('data', 'labels');
+if (fs.existsSync('.env')) process.loadEnvFile('.env');
+const store = openStore();
 const OVERFLOW_MAX = 20;
 const BELOW_SAMPLE = 12;
 const DROPPED_SAMPLE = 5;
@@ -99,7 +104,8 @@ function blindDropped(u, itemsById) {
   };
 }
 
-function prepare(runDir) {
+async function prepare(runDir) {
+  OUTLETS.yours = parseProfile(await store.getProfile()).subscriptions; // the page tags the outlets you can open
   const fetch = read(path.join(runDir, '01-fetch.json'));
   const normalize = read(path.join(runDir, '03-normalize.json'));
   const group = read(path.join(runDir, '04-group.json'));
@@ -191,11 +197,7 @@ function prepare(runDir) {
       stories_in_run: assemble.stories.length,
     },
   };
-  fs.mkdirSync(path.join(LABELS, 'batches'), { recursive: true });
-  fs.writeFileSync(
-    path.join(LABELS, 'batches', `${day}.json`),
-    `${JSON.stringify({ ...meta, stories, engine }, null, 1)}\n`,
-  );
+  await store.putLabelDay({ day, split: meta.split, batch: { ...meta, stories, engine } });
   // The page's documents: the blind stories, the engine's snapshot (read only after you finish the day), an empty labels doc.
   const docs = path.join('out', 'labels', day);
   fs.mkdirSync(docs, { recursive: true });
@@ -214,25 +216,15 @@ function prepare(runDir) {
     `${day} (${meta.split}): ${stories.length} stories (${shown.length} cards, ${overflow.length} of ${listAll.length} in the headline list, ${below.length} below the bar, ${dropped.length} dropped)`,
   );
   console.log(
-    `  data/labels/batches/${day}.json; page documents in ${docs} (day ${kb('day.json')} KB, engine ${kb('engine.json')} KB)`,
+    `  the batch is in the ${store.backend} store; page documents in ${docs} (day ${kb('day.json')} KB, engine ${kb('engine.json')} KB)`,
   );
 }
 
-/** Rewrite a JSONL file without `day`'s rows, then append the new ones. */
-function replaceDay(file, day, rows) {
-  const keep = fs.existsSync(file)
-    ? fs
-        .readFileSync(file, 'utf8')
-        .split('\n')
-        .filter((l) => l.trim() && JSON.parse(l).day !== day)
-    : [];
-  fs.writeFileSync(file, [...keep, ...rows.map((r) => JSON.stringify(r))].map((l) => `${l}\n`).join(''));
-}
-
-function importLabels(docFile) {
+async function importLabels(docFile) {
   const raw = read(docFile);
   const doc = raw.data ?? raw; // an ArtifactData read saves { ..., data } or the bare document
-  const batch = read(path.join(LABELS, 'batches', `${doc.day}.json`));
+  const batch = (await store.getLabelDay(doc.day))?.batch;
+  if (!batch) throw new Error(`${doc.day}: no batch in the ${store.backend} store (prepare the day first)`);
   const stories = new Map(batch.stories.map((s) => [s.sid, s]));
   const rows = Object.entries(doc.labels ?? {})
     .filter(([, l]) => l?.label)
@@ -266,8 +258,8 @@ function importLabels(docFile) {
     of: batch.count,
     done_at: doc.done_at ?? null,
   };
-  replaceDay(path.join(LABELS, 'labels.jsonl'), doc.day, rows);
-  replaceDay(path.join(LABELS, 'days.jsonl'), doc.day, [day]);
+  await store.replaceLabels(doc.day, rows);
+  await store.putLabelDay({ day: doc.day, split: batch.split, data: day });
   const n = (k) => rows.filter((r) => r.label === k).length;
   const blocked = rows.filter((r) => r.blocked).length;
   console.log(
@@ -276,9 +268,13 @@ function importLabels(docFile) {
 }
 
 const [cmd, arg] = process.argv.slice(2);
-if (cmd === 'prepare' && arg) prepare(arg);
-else if (cmd === 'import' && arg) importLabels(arg);
-else {
+const COMMANDS = { prepare, import: importLabels };
+if (!COMMANDS[cmd] || !arg) {
   console.error('usage: node tools/label.mjs prepare <run dir> | import <labels doc json>');
   process.exitCode = 1;
-}
+} else
+  // exitCode rather than a throw: exiting with open fetch connections trips a libuv assertion on Windows.
+  await COMMANDS[cmd](arg).catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  });

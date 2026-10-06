@@ -17,7 +17,7 @@ node engine/run.mjs             # live dry run: fetch, normalize, report to out/
 node engine/run.mjs --replay <recording dir>   # replay a recorded day offline (a probe dir or a run's http/ dir)
 ```
 
-Copy `.env.example` to `.env` for local keys. `.env` is git-ignored.
+Copy `.env.example` to `.env` for local keys. `.env` is git-ignored. Your profile, the keys and the database: [docs/SETUP.md](docs/SETUP.md).
 
 `npm run lint` (ESLint) and `npm run format` (Prettier) keep the code tidy; CI runs both checks and the tests on every pull request.
 
