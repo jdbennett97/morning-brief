@@ -175,7 +175,9 @@ export function parseDeepseekDates(html, page) {
   const marks = [...art.matchAll(re)];
   marks.forEach((m, n) => {
     const anchor = (/\bid="([^"]+)"/.exec(m[2]) ?? [])[1];
-    const text = stripHtml(m[3]).replace(/​/g, '').trim();
+    const text = stripHtml(m[3])
+      .replace(/\u200B/g, '')
+      .trim();
     if (m[1] === '2') {
       const d = /Date:\s*(\d{4}-\d{2}-\d{2})/.exec(text);
       date = d ? new Date(`${d[1]}T00:00:00Z`).toISOString() : null;

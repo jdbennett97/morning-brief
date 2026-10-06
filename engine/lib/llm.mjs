@@ -242,7 +242,7 @@ export function createLlm({
     const t0 = Date.now();
     const maxRequests = conf.maxRequestsPerRun?.[model] ?? Infinity;
     let json = null;
-    let error = null;
+    let error;
     for (let attempt = 1; ; attempt++) {
       if (exhausted.has(model)) {
         error = exhausted.get(model);

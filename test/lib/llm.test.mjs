@@ -136,7 +136,6 @@ test('no key, and the per-run call cap, fail without sending', async () => {
   const fetch = fakeFetch([ok('{}')]);
   assert.match((await createLlm({ conf: GEMINI_CONF, apiKey: '', fetchImpl: fetch }).call(req)).error, /^no_api_key/);
   const llm = createLlm({
-    conf: GEMINI_CONF,
     apiKey: KEY,
     fetchImpl: fetch,
     conf: { ...GEMINI_CONF, maxCallsPerRun: 1 },
@@ -181,7 +180,6 @@ test('a used-up daily quota stops later calls to that model without sending; the
 test('the per-model request cap counts retries; each attempt is recorded', async () => {
   const fetch = fakeFetch([err(503)]);
   const llm = createLlm({
-    conf: GEMINI_CONF,
     apiKey: KEY,
     fetchImpl: fetch,
     sleep: async () => {},
@@ -228,7 +226,6 @@ test('a dropped connection is retried unless the caller splits instead; a 200 wh
 test('the token caps are checked before sending, with an input estimate and the output the caller expects', async () => {
   const fetch = fakeFetch([ok('{}')]);
   const llm = createLlm({
-    conf: GEMINI_CONF,
     apiKey: KEY,
     fetchImpl: fetch,
     conf: { ...GEMINI_CONF, maxTokensPerRun: { input: 1000, output: 10_000 } },
@@ -265,7 +262,7 @@ test('azure: the Responses API with strict json_schema and reasoning effort; the
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-'));
   const fetch = fakeFetch([azureOk('{"a":1}')]);
   const conf = { ...GEMINI_CONF, paidPrices: { 'azure:gpt-6-sol': [2, 10] } };
-  const r = await createLlm({ conf: GEMINI_CONF, apiKey: KEY, azure: AZ, dir, conf, fetchImpl: fetch }).call({
+  const r = await createLlm({ apiKey: KEY, azure: AZ, dir, conf, fetchImpl: fetch }).call({
     ...req,
     model: 'azure:gpt-6-sol',
     schema: { type: 'object', properties: {} },
@@ -350,7 +347,7 @@ test('azure: billed calls are capped per run by cost (spent + in flight) and per
     billed: { maxOutputTokens: 1000, maxCostPerRunUsd: 0.01 },
   };
   const fetch = fakeFetch([azureOk('{}')]);
-  const llm = createLlm({ conf: GEMINI_CONF, azure: AZ, conf, fetchImpl: fetch });
+  const llm = createLlm({ azure: AZ, conf, fetchImpl: fetch });
   // 1000 output tokens at most ($0.01) plus input: over the $0.01 cap, so nothing is sent.
   const over = await llm.call({
     ...req,
@@ -361,7 +358,6 @@ test('azure: billed calls are capped per run by cost (spent + in flight) and per
   assert.match(over.error, /^cap_cost \(\$0\.01 per run/);
   assert.equal(fetch.seen.length, 0);
   const ok = await createLlm({
-    conf: GEMINI_CONF,
     azure: AZ,
     conf: { ...conf, billed: { maxOutputTokens: 1000, maxCostPerRunUsd: 1 } },
     fetchImpl: fetch,

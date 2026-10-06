@@ -18,7 +18,7 @@ export function orgsOf(vendors) {
  */
 export function cleanReadme(md) {
   const text = String(md ?? '')
-    .replace(/^﻿?---\r?\n[\s\S]*?\r?\n---\r?\n/, '') // YAML front matter
+    .replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n/, '') // YAML front matter
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][^\n]*\n(>[^\n]*\n?)*/gim, '') // admonition boxes
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '') // images and badges

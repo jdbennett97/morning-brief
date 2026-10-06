@@ -33,7 +33,7 @@ const MODALITY = /\b(TTS|text-to-speech|voice|image|live|embedding|diarization|v
 
 /** A URL's path as words ("/tech-industry/artificial-intelligence/x" -> "tech industry artificial intelligence x"), at most 100 characters. */
 export function urlWords(u) {
-  let path = '';
+  let path;
   try {
     path = decodeURIComponent(new URL(u).pathname);
   } catch {

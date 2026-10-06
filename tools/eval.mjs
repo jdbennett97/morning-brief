@@ -267,7 +267,7 @@ function evalGrouping(runDir) {
   }
   unscored.sort((a, b) => b.n - a.n);
   const found = g.same.filter(([a, b]) => together(a, b));
-  const foundScreened = found.filter(([a, b]) => runOf[a].some((x) => all[storyOf.get(x)]?.screened)).length;
+  const foundScreened = found.filter(([a]) => runOf[a].some((x) => all[storyOf.get(x)]?.screened)).length;
   const violations = g.different.filter(([a, b]) => together(a, b));
   const unmapped = Object.entries(runOf)
     .filter(([, u]) => !u.length)
@@ -297,7 +297,7 @@ function evalRepeats(runDirs) {
     new Set(
       h
         .toLowerCase()
-        .match(/[a-z0-9][a-z0-9.\-]+/g)
+        .match(/[a-z0-9][a-z0-9.-]+/g)
         ?.filter((w) => w.length > 2) ?? [],
     );
   const overlap = (a, b) => {
