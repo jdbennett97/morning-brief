@@ -137,10 +137,11 @@ export function checkGrouping(answer, units, { bands = {}, recentIds = new Set()
         stats.unknown++;
         continue;
       }
+      // a duplicate keeps its first placement
       if (placed.has(uid)) {
         stats.duplicates++;
         continue;
-      } // a duplicate keeps its first placement
+      }
       placed.add(uid);
       ids.push(uid);
     }

@@ -244,10 +244,11 @@ export function createLlm({
     let json = null;
     let error;
     for (let attempt = 1; ; attempt++) {
+      // a parallel call just found the quota gone
       if (exhausted.has(model)) {
         error = exhausted.get(model);
         break;
-      } // a parallel call just found the quota gone
+      }
       if ((totals.requests[model] ?? 0) >= maxRequests) {
         error = `cap_requests (${maxRequests} requests to ${model} per run)`;
         break;
@@ -316,10 +317,11 @@ export function createLlm({
       entry.paid_cost_usd = Number(
         ((entry.input_tokens * price[0] + (entry.output_tokens + entry.thinking_tokens) * price[1]) / 1e6).toFixed(5),
       );
+    // Azure bills every answered call
     if (onAzure) {
       entry.cost_usd = entry.paid_cost_usd ?? 0;
       totals.cost += entry.cost_usd;
-    } // Azure bills every answered call
+    }
     if (!error) entry.finish = out.finish;
     const record = (r) => {
       if (dir)

@@ -121,17 +121,19 @@ export function placeStory(s, j, knownIds, { staleBefore = null } = {}) {
       j.followup_kind === 'new_artifact' &&
       s.official.artifacts.some((a) => MODEL_BEARING.has(a.kind)) &&
       (!names.length || (s.official_model_ids ?? []).some((id) => names.some((n) => related(id, n))));
+    // a follow-up can't be Big news again
     if (!floorOk && I > 4) {
       I = 4;
       rules.push('followup_cap');
-    } // a follow-up can't be Big news again
+    }
   }
   const releaseLabel = RELEASE_CLASSES.has(j.release_class) || j.event_type === 'model_release';
   const stale = releaseLabel && staleModels(s, staleBefore);
+  // coverage of an earlier release is not Big news
   if (stale) {
     rules.push('stale_release');
     if (I > 4) I = 4;
-  } // coverage of an earlier release is not Big news
+  }
   // 2. release rule, only with the vendor's own confirmation
   if (floorOk && !stale) {
     if (
@@ -159,10 +161,11 @@ export function placeStory(s, j, knownIds, { staleBefore = null } = {}) {
     I = 2;
     rules.push('variant_cap');
   }
+  // fine-tunes and quantizations of another org's model
   if (RELEASE_CLASSES.has(j.release_class) && derivativesOnly(s) && I > 2) {
     I = 2;
     rules.push('derivative_cap');
-  } // fine-tunes and quantizations of another org's model
+  }
   // 3. popularity bump: never for follow-ups or coverage of an earlier release, never at importance <= 2
   if (!followup && !stale) {
     if (I === 3 && BAND_RANK[s.evidence.band] >= BAND_RANK.high) {
