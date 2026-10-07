@@ -1,0 +1,22 @@
+# Netlify: the phone page (site/) and its functions (netlify/functions/). Daily editions live in the
+# database (docs/DESIGN.md §7.3), so a new brief never needs a deploy.
+[build]
+  publish = "site"
+  functions = "netlify/functions"
+  command = "echo 'no build step'"
+  # Deploy only when the site or its functions changed (netlify/ignore.sh): each production deploy
+  # costs 15 of the free plan's 300 monthly credits.
+  ignore = "sh netlify/ignore.sh"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  node_bundler = "esbuild"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    Referrer-Policy = "no-referrer"
+    X-Content-Type-Options = "nosniff"

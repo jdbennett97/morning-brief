@@ -1,0 +1,64 @@
+name: Daily brief
+
+# The daily run (docs/DESIGN.md §7.2). A Netlify scheduled function (netlify/functions/trigger-digest.mjs)
+# starts it at 13:05 UTC through workflow_dispatch, which starts within seconds. GitHub's own cron
+# starts scheduled runs hours late, so the one below is only a backup. The engine skips a day already
+# published, so a second start costs a few seconds and nothing else. Nothing is committed: editions,
+# state and run summaries go to the database (§7.3), and the run folder becomes an artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      trigger:
+        description: What started the run
+        type: choice
+        options: [manual, netlify, schedule]
+        default: manual
+      force:
+        description: Run even if today's edition is published
+        type: boolean
+        default: false
+  schedule:
+    - cron: '37 14 * * *' # backup only
+
+concurrency:
+  group: morning-brief
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  brief:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --omit=dev
+      - name: Run the engine
+        # Exit 2 means some sources failed but the edition is out (its notices say which); 3 (the edition
+        # failed) and 1 (a crash) fail the job, so GitHub emails the failure.
+        run: node engine/run.mjs --publish --store supabase --trigger "$TRIGGER" $FORCE || [ $? -eq 2 ]
+        env:
+          TRIGGER: ${{ inputs.trigger || 'schedule' }}
+          FORCE: ${{ inputs.force && '--force' || '' }}
+          AZURE_OPENAI_ENDPOINT: ${{ secrets.AZURE_OPENAI_ENDPOINT }}
+          AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      # The run folder, to read report.html or replay the day; also after a timeout. The LLM records
+      # stay out: their prompts carry the reader profile, and the artifact is public in a public repo.
+      - name: Upload the run folder
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: run-${{ github.run_id }}
+          path: |
+            out/runs/
+            !out/runs/**/llm/
+          retention-days: 30
+          if-no-files-found: ignore

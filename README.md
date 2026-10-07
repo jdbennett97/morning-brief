@@ -23,4 +23,4 @@ Copy `.env.example` to `.env` for local keys. `.env` is git-ignored. Your profil
 
 ## In GitHub Actions
 
-`Probe sources` (`.github/workflows/probe.yml`) runs daily and on demand. It checks every source from GitHub's servers and uploads the raw responses as a 90-day artifact; these recorded days become the test set for M0d. Results appear in the run summary.
+`Daily brief` (`.github/workflows/digest.yml`) runs the engine each morning: a Netlify scheduled function starts it at 13:05 UTC, and a late GitHub cron is the backup. It publishes to the database and keeps the run folder (recorded responses, stage outputs, the HTML report) as a 30-day artifact. `CI` runs lint, the format check and the tests on every pull request. Setup: [docs/SETUP.md](docs/SETUP.md).

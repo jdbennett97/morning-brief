@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Morning Brief" />
+    <link rel="apple-touch-icon" href="/icon.png" />
+    <link rel="icon" type="image/png" href="/icon.png" />
+    <title>Morning Brief</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Inter:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/app.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <div class="wrap">
+      <div id="gate" class="gate" hidden>
+        <form class="gatebox" id="gateForm">
+          <h2>Morning Brief</h2>
+          <p>Enter your access key to read today's brief.</p>
+          <input id="secret" type="password" autocomplete="current-password" placeholder="access key" />
+          <button type="submit">Unlock</button>
+          <div id="gateErr" class="err" role="alert"></div>
+        </form>
+      </div>
+
+      <div id="app" hidden>
+        <header class="hdr">
+          <div class="hdr-inner">
+            <div>
+              <h1>Morning Brief</h1>
+              <div class="date" id="date"></div>
+            </div>
+            <button class="lockbtn" id="lock" type="button">Lock</button>
+          </div>
+        </header>
+        <main id="content"></main>
+        <footer class="foot" id="foot"></footer>
+      </div>
+      <div id="sync" class="sync" role="status" hidden></div>
+    </div>
+  </body>
+</html>

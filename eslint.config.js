@@ -6,4 +6,5 @@ export default defineConfig([
   globalIgnores(['data/', 'out/', 'test/fixtures/']),
   js.configs.recommended,
   { languageOptions: { globals: globals.nodeBuiltin } },
+  { files: ['site/**/*.js'], languageOptions: { globals: globals.browser } },
 ]);
