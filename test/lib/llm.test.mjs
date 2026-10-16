@@ -378,3 +378,22 @@ test('record numbers continue after the records already in the folder', async ()
   assert.deepEqual(fs.readdirSync(dir).sort(), ['03-group.json', '04-test.json']);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('the run time cap: no new call starts after LLM.maxRunMs, without sending (a slow provider day still publishes)', async () => {
+  let t = 0;
+  const fetch = fakeFetch([ok('{}')]);
+  const llm = createLlm({
+    apiKey: KEY,
+    fetchImpl: fetch,
+    conf: { ...GEMINI_CONF, maxRunMs: 30 * 60_000 },
+    now: () => t,
+  });
+  assert.equal((await llm.call(req)).ok, true);
+  t = 30 * 60_000; // exactly at the limit: still allowed
+  assert.equal((await llm.call(req)).ok, true);
+  t += 1;
+  const late = await llm.call(req);
+  assert.match(late.error, /^cap_time \(no new call after 30 min\)/);
+  assert.equal(fetch.seen.length, 2);
+  assert.equal(llm.log.at(-1).error, late.error); // logged, so the run's status says so
+});

@@ -216,6 +216,10 @@ export const LLM = {
   // and fell back to no grouping. Luna writes about 200 tokens/s, so the call's 65K-token cap needs ~330 s.
   timeoutMs: { judge: 240_000, bulk: 150_000, backup: 150_000, group: 360_000 },
   maxCallsPerRun: 50,
+  // No new call starts this long after the run began (cap_time), so a day of hung Azure requests
+  // ends as a degraded edition inside digest.yml's 45-minute job, not as a cancelled job with no
+  // edition. Normal runs take 4-6 minutes; 10/14 took 23 (calls of 138-464 s that usually take 4-110).
+  maxRunMs: 30 * 60_000,
   // HTTP requests, retries included: the free tier allows gemini-3.8-flash 20 a day, and failed
   // attempts count (8 = 2 chunks x 4 attempts). A Luna run sends about 30 (judge, extract, group,
   // about 9 cards and up to 15 list summaries).
@@ -261,7 +265,7 @@ export const POPULARITY = {
 
 // Judge (§3.5): chunks judged in parallel; members shown per story; a wall-clock budget for the
 // judge model and another for the backup (no new calls after it), so a run of dropped
-// connections ends as a backup or failed edition inside CI's 30-minute job instead of crashing it.
+// connections ends as a backup or failed edition inside CI's 45-minute job instead of crashing it.
 export const JUDGE = { chunks: 2, maxMembers: 5, snippetChars: 300, budgetMs: 8 * 60_000 };
 
 // Select (§3.6). staleModelHours: a model first listed this long before the window opened is

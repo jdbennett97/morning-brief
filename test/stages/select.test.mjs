@@ -622,3 +622,17 @@ test('a story you\'ve seen comes back only as a card: updates stay out of the he
     [],
   );
 });
+
+test('status: the run time cap has its own notice; other caps keep theirs; both degrade the edition', () => {
+  const s = runStatus({}, [{ error: 'cap_time (no new call after 30 min)' }, { error: null }]);
+  assert.equal(s.status, 'degraded');
+  assert.deepEqual(
+    s.reasons.map((r) => r.code),
+    ['llm_time'],
+  );
+  assert.match(s.reasons[0].text, /AI provider was slow/);
+  assert.deepEqual(
+    runStatus({}, [{ error: 'cap_time (x)' }, { error: 'cap_cost ($1 per run)' }]).reasons.map((r) => r.code),
+    ['llm_time', 'llm_cap'],
+  );
+});

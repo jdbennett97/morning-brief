@@ -32,7 +32,14 @@ export function runStatus(outputs, llmLog = []) {
     }
   }
   for (const out of Object.values(outputs)) for (const f of out?.flags ?? []) reasons.push(f);
-  if (llmLog.some((c) => CAP.test(c.error ?? '')))
+  const caps = llmLog.map((c) => c.error ?? '').filter((e) => CAP.test(e));
+  if (caps.some((e) => e.startsWith('cap_time')))
+    reasons.push({
+      level: 'degraded',
+      code: 'llm_time',
+      text: 'The AI provider was slow: the run reached its time limit for AI calls, so some steps were skipped',
+    });
+  if (caps.some((e) => !e.startsWith('cap_time')))
     reasons.push({ level: 'degraded', code: 'llm_cap', text: 'An LLM cap was hit; some steps were skipped' });
   const status = reasons.some((r) => r.level === 'failed')
     ? 'failed'

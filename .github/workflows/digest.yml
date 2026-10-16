@@ -30,7 +30,9 @@ permissions:
 jobs:
   brief:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Normal runs take 4-6 minutes. The engine starts no AI call after 30 (LLM.maxRunMs), so even a
+    # day of hung requests publishes a degraded edition well inside this limit.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

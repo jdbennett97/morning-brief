@@ -109,7 +109,9 @@ export function createLlm({
   conf = LLM,
   fetchImpl = fetch,
   sleep = defaultSleep,
+  now = Date.now,
 } = {}) {
+  const startedAt = now();
   const geminiRequest = ({ model, system, user, schema, thinkingLevel, maxOutputTokens }) => {
     const generationConfig = {
       responseMimeType: 'application/json',
@@ -207,6 +209,7 @@ export function createLlm({
       );
     if (exhausted.has(model)) return fail(exhausted.get(model));
     if (totals.calls >= conf.maxCallsPerRun) return fail(`cap_calls (${conf.maxCallsPerRun} per run)`);
+    if (now() - startedAt > conf.maxRunMs) return fail(`cap_time (no new call after ${conf.maxRunMs / 60_000} min)`);
     const estimateIn = Math.ceil((system.length + user.length) / 3); // about 3.8 characters per token measured; err high
     if (
       totals.input + estimateIn > conf.maxTokensPerRun.input ||
