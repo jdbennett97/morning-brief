@@ -1,8 +1,11 @@
-// Story memory (docs/DESIGN.md §3.9): stories shown as cards, kept for 60 days, so a story
-// already seen is never shown again unless something substantive happened.
+// Story memory (docs/DESIGN.md §3.9): stories shown as cards, in the headline list or under "Didn't
+// make the cut", kept for 60 days, so a story already seen is never shown again unless something
+// substantive happened.
 //
 // Matching today's story to memory:
-//   1. a url:, arxiv: or hf: key in common, or >= 2 shared keys of any kind, links it;
+//   1. a url:, arxiv:, hf: or hnitem: key in common, or >= 2 shared keys of any kind, links it (one HN
+//      thread is one story: on 10/07 a story seen the day before came back under new articles and
+//      the same thread);
 //   2. otherwise the grouping call's `continues` decides. A single gh: or model: key never links.
 // A matched story with no canonical URL beyond the ones already shown is a rehash (suppressed in
 // code); with at least one new URL it is a follow-up candidate, judged with a memory line.
@@ -10,7 +13,7 @@
 
 import { MEMORY } from '../config.mjs';
 
-const STRONG = /^(url|arxiv|hf):/;
+const STRONG = /^(url|arxiv|hf|hnitem):/;
 const DAY_MS = 864e5;
 
 const shownBefore = (rec, edition) => (rec.shown ?? []).filter((s) => s.date < edition);

@@ -2,31 +2,40 @@
 // headline list are remembered (60 days) so later runs suppress rehashes and judge follow-ups: a
 // list story has a summary, so you've seen it (the M0d week: 12 of 14 repeats were list stories
 // coming back as cards or after the listing expired). List stories are also "listed", which
-// keeps them out of the list for 3 days whatever the judge says. This changes ctx.state only; run.mjs saves
-// state only for a run that didn't fail, so a failed run can't swallow a model release.
+// keeps them out of the list for 3 days whatever the judge says. "Didn't make the cut" headlines
+// are remembered too (tier 'below_cut', the headline as the facts): on 10/07 two of 10/06's came
+// back as cards. This changes ctx.state only; run.mjs saves state only for a run that didn't fail,
+// so a failed run can't swallow a model release.
 
 import { MEMORY } from '../config.mjs';
 import { rememberShown } from '../lib/memory.mjs';
+import { belowCut } from './select.mjs';
 
 const DAY_MS = 864e5;
 
 export default {
   name: 'remember',
-  async run(ctx, { assemble, cards }) {
+  async run(ctx, { assemble, judge, select, cards }) {
     const stories = new Map(assemble.stories.map((s) => [s.story_id, s]));
-    const shown = [...(cards?.cards ?? []), ...(cards?.list ?? []).map((x) => ({ ...x, tier: 'list' }))].map((c) => {
-      const s = stories.get(c.story_id);
-      return {
-        story_id: c.story_id,
-        headline: c.headline,
-        vendor: s.vendor,
-        keys: s.keys,
-        member_urls: s.member_urls,
-        artifacts: s.official.artifacts.map((a) => ({ kind: a.kind, ref: a.ref })),
-        tier: c.tier,
-        facts: c.summary,
-      };
+    const cut = (select && judge ? belowCut(select, judge.judged) : []).map((id) => {
+      const { headline } = stories.get(id);
+      return { story_id: id, headline, tier: 'below_cut', summary: headline };
     });
+    const shown = [...(cards?.cards ?? []), ...(cards?.list ?? []).map((x) => ({ ...x, tier: 'list' })), ...cut].map(
+      (c) => {
+        const s = stories.get(c.story_id);
+        return {
+          story_id: c.story_id,
+          headline: c.headline,
+          vendor: s.vendor,
+          keys: s.keys,
+          member_urls: s.member_urls,
+          artifacts: s.official.artifacts.map((a) => ({ kind: a.kind, ref: a.ref })),
+          tier: c.tier,
+          facts: c.summary,
+        };
+      },
+    );
     ctx.state.stories = rememberShown(ctx.state.stories, shown, ctx.edition);
 
     const until = new Date(new Date(`${ctx.edition}T00:00:00Z`).getTime() + MEMORY.listedDays * DAY_MS)

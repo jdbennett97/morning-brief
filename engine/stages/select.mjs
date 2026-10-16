@@ -290,17 +290,22 @@ export function select(
   const lane = laneAll.slice(0, Math.max(0, Math.min(conf.laneMax, conf.cardBudget - cards.length)));
   for (const id of laneAll.slice(lane.length))
     placements[id] = { ...P(id), placement: 'below', below_reason: 'lane_full' };
-  const overflow = [...worth.slice(cap), ...ids('overflow')];
+  // A story you've seen comes back only as a card: an update that gets no card isn't listed (on
+  // 10/07, three of 10/06's stories came back in the list as thin updates).
+  const isUpdate = (id) => P(id).followup === 'substantive_update';
+  const overflow = [...worth.slice(cap), ...ids('overflow')].filter((id) => !isUpdate(id));
   for (const id of worth.slice(cap)) placements[id] = { ...P(id), overflowed: true };
   const cleared = big.length + worth.length + lane.length + ids('overflow').length;
   // The headline list under the cards (D8): the stories that cleared the bar without a card, then
   // the best of the rest by importance + relevance down to listMinScore, listMax in all. Repeats,
-  // hot takes, promotions, non-AI and avoided topics, and stories listed on an earlier day stay out.
+  // updates, hot takes, promotions, non-AI and avoided topics, and stories listed on an earlier day
+  // stay out.
   const listable = (id) => {
     const p = P(id);
     const j = judge.judged[id];
     return (
       p.placement === 'below' &&
+      !isUpdate(id) &&
       ['bar', 'lane_full'].includes(p.below_reason) &&
       j.event_type !== 'not_ai' &&
       !String(j.matched_interest).startsWith('avoid:') &&
@@ -442,6 +447,29 @@ export function select(
     release_monitor: releaseMonitor,
     sanity,
   };
+}
+
+/**
+ * "Didn't make the cut" (§3.8): the top `max` stories below the bar and not in the headline list,
+ * by importance + relevance, leaving out repeats and updates, quality and listed-before cuts, and
+ * non-AI and avoided topics. The edition shows them and memory keeps them (§3.9): you've seen them.
+ */
+export function belowCut(sel, judged, max = 5) {
+  const listed = new Set(sel.tiers?.list ?? []);
+  return Object.entries(sel.placements ?? {})
+    .filter(
+      ([id, p]) =>
+        p.placement === 'below' &&
+        !listed.has(id) &&
+        judged[id] &&
+        !['quality', 'repeat', 'listed_before'].includes(p.below_reason) &&
+        p.followup !== 'substantive_update' &&
+        judged[id].event_type !== 'not_ai' &&
+        !String(judged[id].matched_interest).startsWith('avoid:'),
+    )
+    .sort(([, a], [, b]) => b.I + b.R - (a.I + a.R))
+    .slice(0, max)
+    .map(([id]) => id);
 }
 
 export default {

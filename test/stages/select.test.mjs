@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SELECT } from '../../engine/config.mjs';
 import { runStatus } from '../../engine/lib/status.mjs';
-import { parseVersion, placeStory, select, versionBump } from '../../engine/stages/select.mjs';
+import { belowCut, parseVersion, placeStory, select, versionBump } from '../../engine/stages/select.mjs';
 
 // Minimal assembled stories and judge rows (the fields select reads).
 const story = (id, f = {}) => ({
@@ -596,4 +596,29 @@ test("release monitor: top-lab posts are listed without a notice; a Big release 
     [b, release()],
   ]);
   assert.equal(merged.tiers.big.length, 1);
+});
+
+test('a story you\'ve seen comes back only as a card: updates stay out of the headline list and "didn\'t make the cut" (10/07)', () => {
+  const update = (id, I, R) => [
+    story(id, { memory: 'followup_candidate' }),
+    jr({ importance: I, relevance: R, followup_status: 'substantive_update', followup_kind: 'new_facts' }),
+  ];
+  const pairs = [
+    ...Array.from({ length: 8 }, (_, i) => [story(`w${i}`), jr({ importance: 4, relevance: 5 })]), // fill the cards
+    update('thin', 2, 5), // Mistral Large 4 on 10/07: an "update" at I2, below the bar
+    update('past_cap', 3, 4), // OpenAI's math results on 10/07: Worth, but past the card cap
+    update('card', 4, 5), // an update good enough for a card still gets one
+    [story('new'), jr({ importance: 2, relevance: 5 })], // a new story below the bar is still listed
+  ];
+  const out = run(pairs, { conf: { ...SELECT, cardBudget: 9 } });
+  assert.ok(out.cards.includes('card'));
+  assert.deepEqual(
+    out.tiers.list.filter((id) => ['thin', 'past_cap', 'card'].includes(id)),
+    [],
+  );
+  assert.ok(out.tiers.list.includes('new'));
+  assert.deepEqual(
+    belowCut(out, Object.fromEntries(pairs.map(([s, j]) => [s.story_id, j]))).filter((id) => id === 'thin'),
+    [],
+  );
 });

@@ -296,3 +296,44 @@ test('remember: headline-list stories go into story memory like cards, and are l
   );
   assert.deepEqual(out.remembered, ['o', 'b']);
 });
+
+test('matchMemory: the same Hacker News thread links a story, even under new articles (10/07)', () => {
+  const memory = { s1: rec({ keys: ['hnitem:49985861', 'url:https://ft.com/a'], member_urls: ['https://ft.com/a'] }) };
+  const m = matchMemory(
+    { keys: ['hnitem:49985861', 'url:https://nytimes.com/b'], member_urls: ['https://nytimes.com/b'] },
+    memory,
+    '2026-09-23',
+  );
+  assert.deepEqual([m.status, m.how, m.matched_story_id], ['followup_candidate', 'key', 's1']);
+});
+
+test('remember: "didn\'t make the cut" headlines go into story memory too, with the headline as the facts (10/07)', async () => {
+  const { default: rememberStage } = await import('../../engine/stages/remember.mjs');
+  const s = (id) => ({
+    story_id: id,
+    headline: `H ${id}`,
+    vendor: null,
+    keys: [`url:${id}`],
+    member_urls: [`https://a.com/${id}`],
+    official: { artifacts: [] },
+  });
+  const judged = (I, R) => ({ importance: I, relevance: R, event_type: 'research', matched_interest: 'strong: x' });
+  const ctx = { edition: '2026-10-06', state: { stories: {}, listed: {} } };
+  const out = await rememberStage.run(ctx, {
+    assemble: { stories: [s('card'), s('cut'), s('low')] },
+    judge: { judged: { card: judged(4, 5), cut: judged(2, 4), low: judged(1, 1) } },
+    select: {
+      tiers: { list: [] },
+      placements: {
+        card: { placement: 'worth', I: 4, R: 5 },
+        cut: { placement: 'below', below_reason: 'bar', I: 2, R: 4 },
+        low: { placement: 'below', below_reason: 'quality', I: 1, R: 1 },
+      },
+    },
+    cards: { cards: [{ story_id: 'card', tier: 'worth', headline: 'H card', summary: 'S.' }], list: [] },
+  });
+  assert.deepEqual(out.remembered, ['card', 'cut']);
+  assert.deepEqual(ctx.state.stories.cut.shown, [
+    { date: '2026-10-06', tier: 'below_cut', headline: 'H cut', facts: 'H cut' },
+  ]);
+});

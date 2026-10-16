@@ -8,6 +8,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { belowCut } from './select.mjs';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -30,27 +31,14 @@ export function buildEdition(ctx, o, status) {
   };
   const urls = (id) => stories.get(id)?.member_urls ?? [];
   const scores = (id) => ({ importance: sel.placements[id]?.I ?? null, relevance: sel.placements[id]?.R ?? null });
-  const listed = new Set(sel.tiers.list ?? []);
-  const belowCut = Object.entries(sel.placements)
-    .filter(
-      ([id, p]) =>
-        p.placement === 'below' &&
-        !listed.has(id) &&
-        judged[id] &&
-        !['quality', 'repeat', 'listed_before'].includes(p.below_reason) &&
-        judged[id].event_type !== 'not_ai' &&
-        !String(judged[id].matched_interest).startsWith('avoid:'),
-    )
-    .sort(([, a], [, b]) => b.I + b.R - (a.I + a.R))
-    .slice(0, 5)
-    .map(([id]) => ({
-      id,
-      headline: stories.get(id).headline,
-      url: stories.get(id).primary.url,
-      reason: reason(id),
-      scores: scores(id),
-      urls: urls(id),
-    }));
+  const cut = belowCut(sel, judged).map((id) => ({
+    id,
+    headline: stories.get(id).headline,
+    url: stories.get(id).primary.url,
+    reason: reason(id),
+    scores: scores(id),
+    urls: urls(id),
+  }));
   return {
     schema: 2,
     edition: ctx.edition,
@@ -89,7 +77,7 @@ export function buildEdition(ctx, o, status) {
       url: stories.get(id).primary.url,
       urls: urls(id),
     })),
-    below_cut: belowCut,
+    below_cut: cut,
   };
 }
 
