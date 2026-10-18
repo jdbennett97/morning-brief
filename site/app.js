@@ -154,9 +154,15 @@ function render(ed, today) {
 const section = (title) => `<div class="section-title">${esc(title)}</div>`;
 
 const headline = (text, url, followup) =>
-  `<a class="t" href="${href(url)}" target="_blank" rel="noopener">${esc(text)}</a>${
-    followup ? `<span class="pill" title="${esc(followup.new_info ?? '')}">Update</span>` : ''
-  }`;
+  `<a class="t" href="${href(url)}" target="_blank" rel="noopener">${esc(text)}</a>${followup ? '<span class="pill">Update</span>' : ''}`;
+
+// What an update adds, in plain sight: a phone has no hover.
+const shortDate = (day) =>
+  new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const whatsNew = (followup) =>
+  followup?.new_info
+    ? `<p class="update"><strong>${followup.shown_date ? `New since ${esc(shortDate(followup.shown_date))}` : "What's new"}:</strong> ${esc(followup.new_info)}</p>`
+    : '';
 
 function actions(id, url) {
   const v = votes[id]?.rating;
@@ -177,6 +183,7 @@ function card(c) {
   return `<article class="item">
     ${headline(c.headline, c.primary?.url, c.followup)}
     <div class="meta"><span class="src-pill">${esc(kind(c.kind))}</span><span>${source}</span></div>
+    ${whatsNew(c.followup)}
     <p class="summary">${esc(c.summary)}</p>
     ${c.why_it_matters ? `<p class="why">${esc(c.why_it_matters)}</p>` : ''}
     ${links.length ? `<div class="links">${links.join(' · ')}</div>` : ''}
@@ -188,6 +195,7 @@ function listItem(x) {
   return `<div class="li">
     ${headline(x.headline, x.primary?.url, x.followup)}
     <div class="meta"><span class="src-pill">${esc(kind(x.kind))}</span><span>${esc(x.primary?.label)}</span></div>
+    ${whatsNew(x.followup)}
     <p class="summary">${esc(x.summary)}</p>
     ${actions(x.id, x.primary?.url)}
   </div>`;
@@ -231,10 +239,9 @@ function paint(id) {
   input.value = votes[id]?.note ?? ''; // a cleared rating takes its note with it
 }
 
-// A note goes out with the story's current rating, once typing pauses or the field loses focus.
-const noteTimers = {};
+// A note goes out with the story's current rating once you leave the field (Enter, a tap elsewhere,
+// or the page being hidden), not while you type: one row per note, not one per pause.
 function sendNote(id) {
-  clearTimeout(noteTimers[id]);
   const v = votes[id];
   if (!v || v.note === v.sentNote) return;
   v.sentNote = v.note;
@@ -251,9 +258,10 @@ $('content').addEventListener('input', (e) => {
   const id = e.target.dataset?.note;
   if (!id || !votes[id]) return;
   votes[id].note = e.target.value;
-  saveVotes();
-  clearTimeout(noteTimers[id]);
-  noteTimers[id] = setTimeout(() => sendNote(id), 1500);
+  saveVotes(); // kept on the device until it's sent
+});
+$('content').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.dataset?.note) e.target.blur();
 });
 $('content').addEventListener('focusout', (e) => {
   if (e.target.dataset?.note) sendNote(e.target.dataset.note);
@@ -261,7 +269,7 @@ $('content').addEventListener('focusout', (e) => {
 window.addEventListener('online', () => queue.start());
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'hidden') return;
-  for (const id of Object.keys(noteTimers)) sendNote(id); // notes still waiting for a pause in typing
+  for (const id of Object.keys(votes)) sendNote(id); // a note still being typed
   queue.flush();
 });
 

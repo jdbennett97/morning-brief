@@ -233,6 +233,19 @@ button {
   line-height: 1.65;
   text-wrap: pretty;
 }
+.update {
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  background: var(--accent-glow);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.update strong {
+  color: var(--accent);
+}
 .why {
   margin-top: 8px;
   font-size: 13px;
