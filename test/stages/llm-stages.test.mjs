@@ -250,6 +250,65 @@ test('group stage: a failed call makes every unit its own story and degrades the
   assert.equal(rel.stats.droppable, 0);
 });
 
+test('group stage: a content-filter refusal is retried once without the units about sexual content, which stand alone', async () => {
+  const items = Array.from({ length: 24 }, (_, i) => item({ title: `t${i}` }));
+  items.push(item({ title: 'States sue over sexualized deepfakes made with an image model' }));
+  const n = normalize(items);
+  const uid = (title) => n.units.find((u) => u.title === title).uid;
+  const sensitive = uid(items[24].title);
+  const answer = {
+    stories: [
+      { units: [uid('t0'), uid('t1')], headline: 'T0 and T1', orgs: [], models: [], continues: '', drop: '' },
+      {
+        units: ['t2', 't3', 't4', 't5', 't6'].map(uid),
+        headline: 'Not AI',
+        orgs: [],
+        models: [],
+        continues: '',
+        drop: 'not_ai',
+      },
+    ],
+  };
+  const ctx = { edition: '2026-09-25', state: { stories: {} } };
+  const llm = fakeLlm((req) => (req.user.includes('sexualized') ? { error: 'finish_content_filter' } : answer));
+  const out = await groupStage.run({ ...ctx, llm }, { normalize: n });
+  assert.equal(llm.requests.length, 2);
+  assert.ok(!llm.requests[1].user.includes('sexualized'), 'the retry leaves the unit out');
+  assert.match(llm.requests[1].user, /UNITS \(24,/);
+  assert.deepEqual(
+    out.stories.find((s) => s.unit_ids.includes(uid('t0'))).unit_ids,
+    [uid('t0'), uid('t1')],
+    'the rest still groups',
+  );
+  const alone = out.stories.find((s) => s.unit_ids.includes(sensitive));
+  assert.deepEqual([alone.unit_ids.length, alone.origin], [1, 'set_aside'], 'kept, as its own story');
+  assert.deepEqual(out.flags, [], 'not degraded');
+  assert.equal(out.notices.find((x) => x.code === 'group_filter_retry')?.level, 'warn');
+  assert.match(out.notices[0].text, /without 1 item about sexual content/);
+  assert.deepEqual([out.stats.set_aside, out.stats.droppable], [1, 24]);
+
+  // Refused again: every unit is its own story, as with any failed call.
+  const twice = fakeLlm(() => ({
+    error: 'HTTP 400: The response was filtered due to the prompt triggering Azure OpenAI’s content management policy.',
+  }));
+  const failed = await groupStage.run({ ...ctx, llm: twice }, { normalize: n });
+  assert.equal(twice.requests.length, 2);
+  assert.equal(failed.stories.length, 25);
+  assert.equal(failed.flags[0].code, 'group_fallback');
+  assert.match(failed.flags[0].text, /again without 1 item:/);
+
+  // No retry for other failures, or when no unit matches.
+  for (const [error, its] of [
+    ['timeout after 360 s', items],
+    ['finish_content_filter', items.slice(0, 24)],
+  ]) {
+    const once = fakeLlm(() => ({ error }));
+    const r = await groupStage.run({ ...ctx, llm: once }, { normalize: normalize(its) });
+    assert.equal(once.requests.length, 1, error);
+    assert.equal(r.flags[0].code, 'group_fallback');
+  }
+});
+
 test('group: RECENT lists stories shown before this edition within 14 days; official units come first in UNITS', () => {
   const memory = {
     s_a: { shown: [{ date: '2026-09-20', headline: 'A' }] },

@@ -6,8 +6,9 @@
 // code restored the popular ones as singletons, which split 6 of the 8 gold pairs it missed (9/22,
 // 9/24). Code then checks the answer: each unit at most once, a dropped story with an official,
 // research or popular unit kept whole, `continues` only to a recently shown story, no giant
-// stories, and a sane keep rate. If the call fails, every unit becomes its own story and the run
-// is degraded.
+// stories, and a sane keep rate. If Azure's content filter refuses the call, it is retried once
+// without the units that mention sexual content, which then stand alone. If the call fails, every
+// unit becomes its own story and the run is degraded.
 
 import { GROUP, LLM, VENDORS } from '../config.mjs';
 import { BAND_RANK, evidence } from '../lib/popularity.mjs';
@@ -30,6 +31,11 @@ const domainOf = (u) => {
 const PLATFORMS =
   /(^|\.)(x\.com|twitter\.com|reddit\.com|github\.com|huggingface\.co|arxiv\.org|youtube\.com|news\.ycombinator\.com)$/;
 const MODALITY = /\b(TTS|text-to-speech|voice|image|live|embedding|diarization|video)\b/i;
+// Every content-filter refusal so far was AI news about sexual images, deepfakes or child abuse
+// (docs/DESIGN.md §3.3). Used only after a refusal: the same units group fine on most days.
+const SENSITIVE =
+  /\b(sex\w*|nud(e|es|ity|ify\w*)|naked|porn\w*|csam|explicit|onlyfans|rape[ds]?|molest\w*|grooming|pedophil\w*|deepfakes?)\b|child (sexual|abuse)|abuse material/i;
+const isFilterRefusal = (error) => /content_filter|content management policy/i.test(error ?? '');
 
 /** A URL's path as words ("/tech-industry/artificial-intelligence/x" -> "tech industry artificial intelligence x"), at most 100 characters. */
 export function urlWords(u) {
@@ -202,35 +208,57 @@ export default {
     );
     const recent = recentShown(ctx.state.stories, ctx.edition);
     const recentIds = new Set(recent.map((r) => r.id));
-    const user = [
-      `RECENT (stories shown in the last ${GROUP.recentDays} days, as id | shown MM-DD | headline):`,
-      recent.length ? recent.map((r) => `${r.id} | shown ${r.date.slice(5)} | ${r.headline}`).join('\n') : '(none)',
-      '',
-      `UNITS (${units.length}, as uid | family | domain | title || snippet):`,
-      unitLines(units, itemsById).join('\n'),
-    ].join('\n');
+    const user = (shown) =>
+      [
+        `RECENT (stories shown in the last ${GROUP.recentDays} days, as id | shown MM-DD | headline):`,
+        recent.length ? recent.map((r) => `${r.id} | shown ${r.date.slice(5)} | ${r.headline}`).join('\n') : '(none)',
+        '',
+        `UNITS (${shown.length}, as uid | family | domain | title || snippet):`,
+        unitLines(shown, itemsById).join('\n'),
+      ].join('\n');
+    // High thinking uses about 16K tokens before the answer, which counts against maxOutputTokens.
+    const callGroup = (shown) =>
+      ctx.llm.call({
+        stage: 'group',
+        role: LLM.roles.group,
+        thinkingLevel: LLM.thinking.group,
+        timeoutMs: LLM.timeoutMs.group,
+        system: promptText('group'),
+        user: user(shown),
+        schema: promptSchema('group'),
+        maxOutputTokens: 65_536,
+        expectOutputTokens: 24_000,
+      });
 
     const notices = [];
     const flags = [];
     let result = null;
     let error = null;
     let raw = null;
+    let setAside = [];
     if (units.length) {
-      // High thinking uses about 16K tokens before the answer, which counts against maxOutputTokens.
-      const res = await ctx.llm.call({
-        stage: 'group',
-        role: LLM.roles.group,
-        thinkingLevel: LLM.thinking.group,
-        timeoutMs: LLM.timeoutMs.group,
-        system: promptText('group'),
-        user,
-        schema: promptSchema('group'),
-        maxOutputTokens: 65_536,
-        expectOutputTokens: 24_000,
-      });
+      let res = await callGroup(units);
+      if (!res.ok && isFilterRefusal(res.error)) {
+        // Units left out of the prompt are their own stories, so only they lose their grouping.
+        setAside = units.filter((u) => SENSITIVE.test(unitLines([u], itemsById)[0]));
+        if (setAside.length) {
+          const refused = res.error;
+          res = await callGroup(units.filter((u) => !setAside.includes(u)));
+          const n = `${setAside.length} item${setAside.length === 1 ? '' : 's'}`;
+          if (res.ok)
+            notices.push({
+              source: 'group',
+              level: 'warn',
+              code: 'group_filter_retry',
+              text: `Azure's content filter refused grouping (${refused}); grouped again without ${n} about sexual content, which stand alone today`,
+            });
+          else res = { ...res, error: `${refused}; again without ${n}: ${res.error}` };
+        }
+      }
       if (res.ok) {
         raw = res.json;
         result = checkGrouping(res.json, units, { bands, recentIds });
+        for (const s of result.stories) if (setAside.some((u) => u.uid === s.unit_ids[0])) s.origin = 'set_aside';
       } else error = res.error;
     }
     if (!result && units.length) {
@@ -246,9 +274,10 @@ export default {
     }
     result ??= { stories: [], dropped: [], stats: {} };
 
-    // The keep rate counts only units the model may drop (official and research units never are),
-    // and the sanity band applies to the model's own rate, before popular units are restored.
-    const droppable = units.filter((u) => !u.official && !u.families.includes('research'));
+    // The keep rate counts only units the model may drop (official and research units never are, and
+    // it never saw units set aside), and the sanity band applies to the model's own rate, before
+    // popular units are restored.
+    const droppable = units.filter((u) => !u.official && !u.families.includes('research') && !setAside.includes(u));
     const llmDropped = (raw?.stories ?? [])
       .filter((s) => ['not_ai', 'promo'].includes(s.drop))
       .flatMap((s) => s.units ?? [])
@@ -264,6 +293,7 @@ export default {
       llm_keep_rate: Number(llmKeepRate.toFixed(3)),
       dropped_not_ai: result.dropped.filter((d) => d.reason === 'not_ai').length,
       dropped_promo: result.dropped.filter((d) => d.reason === 'promo').length,
+      set_aside: setAside.length,
     });
     if (
       droppable.length >= 20 &&
