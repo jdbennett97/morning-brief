@@ -27,11 +27,6 @@ export function evidence(members) {
   const has = (source) => members.some((m) => m.source === source);
 
   const hn = max('hn', (m) => m.engagement.points);
-  const redditRanks = members
-    .filter((m) => m.source === 'reddit')
-    .map((m) => m.engagement.rank)
-    .filter(Number.isFinite);
-  const reddit = redditRanks.length ? Math.min(...redditRanks) : null;
   const tmHome = max('techmeme', (m) => (m.extra?.section !== 'River' ? m.engagement.outlets : NaN));
   const hfUp = max('hf_papers', (m) => m.engagement.upvotes);
   const axLikes = max('alphaxiv', (m) => m.engagement.likes);
@@ -40,7 +35,6 @@ export function evidence(members) {
   );
 
   if (has('hn')) note('community', level(hn, P.hn_points));
-  if (reddit != null) note('community', reddit <= P.reddit_rank.strong ? 'strong' : 'present');
   if (has('techmeme')) note('coverage', level(tmHome, P.techmeme_outlets));
   if (has('ainews')) note('social', ainewsLead ? 'strong' : 'present');
   if (has('hf_papers')) note('research', level(hfUp, P.hf_upvotes));
@@ -60,7 +54,6 @@ export function evidence(members) {
   const signals = [
     hn && `HN ${hn}`,
     tmHome && `Techmeme ${tmHome} outlets`,
-    reddit != null && `r/LocalLLaMA #${reddit}`,
     hfUp && `HF ${hfUp} upvotes`,
     axLikes && `alphaXiv ${axLikes} likes`,
     has('ainews') && (ainewsLead ? 'AINews featured' : 'AINews'),

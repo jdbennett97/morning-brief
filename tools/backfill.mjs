@@ -12,7 +12,7 @@
 //   openrouter_models, hf_org_*, lab_*, ainews (the feed reaches back about 2 weeks)
 // Missed by construction: repos created early and made public on the day, models since removed,
 // sitemap pages (they have no publish date). Not available for a past day: techmeme_river,
-// alphaxiv_hot, reddit (they fail in the replay, as a failed stream would).
+// alphaxiv_hot (they fail in the replay, as a failed stream would).
 //
 //   node tools/backfill.mjs 2026-09-24                        -> out/backfill/2026-09-24/
 //   node tools/backfill.mjs 2026-08-31 2026-09-24 --official  official streams only, one folder per day

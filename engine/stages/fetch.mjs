@@ -179,6 +179,8 @@ export default {
   async run(ctx) {
     const names = Object.keys(STREAMS).filter((n) => !ctx.only || ctx.only.includes(n));
     const results = await Promise.all(names.map((n) => runSource(ctx, n)));
+    // A stream taken out of STREAMS keeps no health record, so saved state never shows it as down.
+    for (const n of Object.keys(ctx.state.health)) if (!STREAMS[n]) delete ctx.state.health[n];
     const items = results.flatMap((r) => r.items);
     // Saved with the outputs so a resumed run sees the same: model ids for version bumps, and when
     // each model and lab feed entry first appeared, for stale releases (§3.6).

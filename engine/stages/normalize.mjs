@@ -104,7 +104,6 @@ function summarize(members) {
     (a, b) => TITLE_RANK[a.family] - TITLE_RANK[b.family] || (b.engagement.points ?? 0) - (a.engagement.points ?? 0),
   )[0];
   const max = (f) => Math.max(0, ...members.map(f).filter((v) => Number.isFinite(v)));
-  const ranks = members.filter((m) => m.source === 'reddit').map((m) => m.engagement.rank);
   const dates = members
     .map((m) => m.published_at)
     .filter(Boolean)
@@ -121,7 +120,6 @@ function summarize(members) {
       hn_points: max((m) => (m.source === 'hn' ? m.engagement.points : NaN)),
       hn_comments: max((m) => (m.source === 'hn' ? m.engagement.comments : NaN)),
       techmeme_outlets: max((m) => (m.source === 'techmeme' ? m.engagement.outlets : NaN)),
-      reddit_best_rank: ranks.length ? Math.min(...ranks) : null,
       hf_upvotes: max((m) => (m.source === 'hf_papers' ? m.engagement.upvotes : NaN)),
       alphaxiv_likes: max((m) => (m.source === 'alphaxiv' ? m.engagement.likes : NaN)),
       hf_likes: max((m) => (m.source === 'hf_orgs' ? m.engagement.likes : NaN)),

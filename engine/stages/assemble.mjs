@@ -136,8 +136,6 @@ function also(members, primaryUrl, firstReported = null) {
       tm.extra.permalink ?? tm.url,
       'coverage',
     );
-  const rd = top('reddit', (m) => -(m.engagement.rank ?? 99));
-  if (rd) add(`r/LocalLLaMA · #${rd.engagement.rank} today`, rd.discussion_url ?? rd.url, 'discussion');
   const hp = top('hf_papers', (m) => m.engagement.upvotes ?? 0);
   if (hp) add(`HF Papers · ${hp.engagement.upvotes} upvotes`, hp.url, 'research');
   const ax = top('alphaxiv', (m) => m.engagement.likes ?? 0);

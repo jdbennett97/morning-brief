@@ -7,7 +7,7 @@
 //   node engine/run.mjs --no-llm                 sources only: fetch → normalize → report
 //   node engine/run.mjs --replay <recording dir> replay a recorded day (a probe dir, a run's http/ dir or a backfill)
 //   node engine/run.mjs --replay <dir> --from judge   rerun from a stage on the saved outputs (iterate prompts cheaply)
-//   node engine/run.mjs --only hn,reddit         a subset of streams
+//   node engine/run.mjs --only hn,techmeme       a subset of streams
 //   node engine/run.mjs --until group            stop after a stage (e.g. before the judge spends quota)
 //   --out <dir>        the run folder (default from the edition; required for --from on a live run)
 //   --state <dir>      state to diff against (live default out/state; replay default: none = bootstrap)

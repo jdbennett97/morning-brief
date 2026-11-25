@@ -12,7 +12,7 @@ export const HTTP = {
   retries: 1, // one retry on network errors, 429 and 5xx
   perHost: 2, // concurrent requests per host
   maxRequests: 150, // per run; the design's ~70 plus README/title lookups and headroom
-  pacedHosts: { 'www.reddit.com': 1200, 'news.google.com': 1200 }, // min ms between requests
+  pacedHosts: { 'news.google.com': 1200 }, // min ms between requests
 };
 export const SOURCE_TIMEOUT_MS = 60_000;
 
@@ -183,7 +183,6 @@ export const LAB_WATCH = [
 // (before filtering or diffing); `weekendMin` applies on Saturday and Sunday (edition date, TZ).
 export const STREAMS = {
   hn: { family: 'community', minPoints: 25, expected: { min: 20, max: 500 }, maxStalenessDays: 1 },
-  reddit: { family: 'community', subreddit: 'LocalLLaMA', expected: { min: 10, max: 100 }, maxStalenessDays: 2 },
   techmeme: { family: 'coverage', expected: { min: 5, max: 400 } },
   ainews: { family: 'social', maxIssues: 2, maxIssueChars: 60_000, expected: { min: 1, max: 50 }, maxStalenessDays: 4 },
   hf_papers: { family: 'research', minUpvotes: 15, max: 15, expected: { min: 5, max: 200, weekendMin: 0 } },
@@ -256,7 +255,6 @@ export const GROUP = { maxStoryUnits: 40, keepRate: [0.4, 0.9], recentDays: 14 }
 // Popularity evidence (§3.4): v1 thresholds fitted to 9/24; refit after 14 days of logs.
 export const POPULARITY = {
   hn_points: { strong: 150, very: 400 },
-  reddit_rank: { strong: 5 }, // rank <= 5; never very strong (the feed has no scores)
   techmeme_outlets: { strong: 10, very: 15 }, // homepage "More" count; river-only stories are just present
   hf_upvotes: { strong: 75, very: 150 },
   alphaxiv_likes: { strong: 40, very: 100 },

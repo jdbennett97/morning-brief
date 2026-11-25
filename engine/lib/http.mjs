@@ -11,9 +11,6 @@ import zlib from 'node:zlib';
 const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Probe recordings made before a source was renamed; replay also looks for these labels.
-const LABEL_ALIASES = { reddit_localllama: ['cand_reddit_localllama'] };
-
 export function createHttp({
   mode = 'live',
   dir,
@@ -66,16 +63,13 @@ export function createHttp({
   }
 
   function readRecording(label) {
-    for (const name of [label, ...(LABEL_ALIASES[label] ?? [])]) {
-      const file = path.join(dir, `${name}.gz`);
-      if (!fs.existsSync(file)) continue;
-      const meta = readJson(path.join(dir, `${name}.meta.json`));
-      return {
-        status: meta?.status ?? probeStatus.get(name) ?? 200,
-        body: zlib.gunzipSync(fs.readFileSync(file)).toString('utf8'),
-      };
-    }
-    return null;
+    const file = path.join(dir, `${label}.gz`);
+    if (!fs.existsSync(file)) return null;
+    const meta = readJson(path.join(dir, `${label}.meta.json`));
+    return {
+      status: meta?.status ?? probeStatus.get(label) ?? 200,
+      body: zlib.gunzipSync(fs.readFileSync(file)).toString('utf8'),
+    };
   }
 
   /**

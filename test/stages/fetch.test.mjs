@@ -226,7 +226,9 @@ test('fetch stage: a timed-out source keeps no seen-set changes, its entries com
   await new Promise((r) => setTimeout(r, 400)); // the abandoned adapter wakes up and asks for the next title
   assert.equal(slow.log.filter((r) => r.label.includes('_title_')).length, 1, 'requests after the timeout are refused');
 
+  state.health.reddit = { fail_streak: 7, last_ok: '2026-09-19T13:05:00.000Z' }; // a stream no longer in STREAMS
   const good = await fetchStage.run(ctx(stageHttp(serve(false))));
+  assert.equal(state.health.reddit, undefined, 'a removed stream keeps no health record');
   assert.equal(good.health[0].ok, true);
   assert.deepEqual(good.items.map((i) => i.title).sort(), [
     'Claude fable 5 1',

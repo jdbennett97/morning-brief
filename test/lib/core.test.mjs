@@ -13,10 +13,9 @@ import { editionDate, isWeekend, windowStart } from '../../engine/lib/time.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mb-'));
 
-test('http replay reads probe recordings, statuses from summary.json, and label aliases', async () => {
+test('http replay reads probe recordings and statuses from summary.json', async () => {
   const dir = tmp();
   fs.writeFileSync(path.join(dir, 'hn_algolia.gz'), zlib.gzipSync('{"hits":[]}'));
-  fs.writeFileSync(path.join(dir, 'cand_reddit_localllama.gz'), zlib.gzipSync('<feed/>'));
   fs.writeFileSync(path.join(dir, 'blocked.gz'), zlib.gzipSync('Cloudflare'));
   fs.writeFileSync(
     path.join(dir, 'summary.json'),
@@ -26,14 +25,13 @@ test('http replay reads probe recordings, statuses from summary.json, and label 
   const hn = await http.get('https://hn.algolia.com/x', { label: 'hn_algolia', as: 'json' });
   assert.equal(hn.ok, true);
   assert.deepEqual(hn.json, { hits: [] });
-  assert.equal((await http.get('https://reddit/x', { label: 'reddit_localllama' })).body, '<feed/>'); // alias
   const blocked = await http.get('https://t/x', { label: 'blocked' });
   assert.equal(blocked.ok, false);
   assert.equal(blocked.status, 403);
   const miss = await http.get('https://t/y', { label: 'hf_readme_x', optional: true });
   assert.equal(miss.error, 'replay_miss');
   await assert.rejects(() => http.get('https://t/z', { label: 'hn_algolia' }), /duplicate http label/);
-  assert.equal(http.log.length, 4);
+  assert.equal(http.log.length, 3);
 });
 
 test('http replay reports bad JSON instead of throwing', async () => {

@@ -192,7 +192,6 @@ const SOURCES = [
   { name: 'lab_deepmind_rss', group: 'v1', count: C.feed, url: 'https://deepmind.google/blog/rss.xml' },
   { name: 'lab_google_research_rss', group: 'v1', count: C.feed, url: 'https://research.google/blog/rss/' },
   { name: 'lab_anthropic_sitemap', group: 'v1', count: C.sitemap, url: 'https://www.anthropic.com/sitemap.xml' },
-  { name: 'reddit_localllama', group: 'v1', count: C.feed, url: 'https://www.reddit.com/r/LocalLLaMA/top/.rss?t=day' },
   // candidates: Google News answers from GitHub's servers but stays deferred (docs/DESIGN.md §4 Later)
   ...GNEWS_QUERIES.map((q, i) => ({
     name: `cand_gnews_q${i + 1}`,
@@ -203,7 +202,7 @@ const SOURCES = [
 ];
 
 // ---- run ----------------------------------------------------------------------
-const PACED_HOSTS = new Set(['news.google.com', 'www.reddit.com']); // ~1 request/s
+const PACED_HOSTS = new Set(['news.google.com']); // ~1 request/s
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function probe(src) {
