@@ -1,0 +1,46 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["symbols"],
+  "properties": {
+    "symbols": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["symbol", "events"],
+        "properties": {
+          "symbol": { "type": "string" },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["item_ids", "headline", "what_happened", "kind"],
+              "properties": {
+                "item_ids": { "type": "array", "items": { "type": "string" } },
+                "headline": { "type": "string" },
+                "what_happened": { "type": "string" },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "earnings",
+                    "guidance",
+                    "filing",
+                    "deal",
+                    "legal",
+                    "product",
+                    "management",
+                    "analyst",
+                    "macro",
+                    "other"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

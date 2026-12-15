@@ -173,6 +173,168 @@ button {
   background: var(--surface-border);
 }
 
+/* the watchlist (DESIGN §3.11) */
+.wl-row {
+  background: var(--surface);
+  border: 1px solid var(--surface-border);
+  border-radius: 14px;
+  padding: 12px 16px;
+  margin-bottom: 8px;
+  box-shadow: var(--card-shadow);
+}
+.wl-row summary {
+  list-style: none;
+  cursor: pointer;
+}
+.wl-row summary::-webkit-details-marker {
+  display: none;
+}
+.wl-sym {
+  font-weight: 700;
+  margin-right: 8px;
+}
+.wl-move {
+  font-weight: 600;
+  margin-right: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.wl-move.up {
+  color: var(--green);
+}
+.wl-move.down {
+  color: var(--red);
+}
+.wl-move.stale,
+.wl-label,
+.wl-earn,
+.wl-quiet {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.wl-top {
+  margin-top: 4px;
+  font-size: 14px;
+}
+.wl-row[open] .wl-top {
+  display: none; /* the first event repeats it */
+}
+.wl {
+  margin-bottom: 20px;
+}
+.wl-earn {
+  margin-top: 2px;
+}
+.wl-ev {
+  border-top: 1px solid var(--surface-border);
+  margin-top: 10px;
+  padding-top: 10px;
+  font-size: 14px;
+}
+.wl-evh {
+  font-weight: 600;
+}
+.wl-quiet {
+  margin: 6px 2px;
+}
+.wl-editbtn {
+  order: 1; /* after the title's rule */
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  background: none;
+  border: none;
+  padding: 4px 0;
+  cursor: pointer;
+}
+.wl-box {
+  background: var(--surface);
+  border: 1px solid var(--surface-border);
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  box-shadow: var(--card-shadow);
+}
+.wl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 999px;
+  padding: 2px 3px 2px 10px;
+}
+.wl-chip .wl-label {
+  font-weight: 400;
+}
+.wl-chip button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.wl-chip svg {
+  width: 14px;
+  height: 14px;
+}
+.wl-add {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.wl-add input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  font-size: 16px; /* smaller zooms the page on iOS */
+  font-family: inherit;
+  background: var(--input-bg);
+  color: var(--text);
+  border: 1px solid var(--input-border);
+  border-radius: 10px;
+}
+.wl-add button,
+.wl-btns button {
+  padding: 9px 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  background: none;
+  border: 1px solid var(--input-border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.wl-btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.wl-btns .primary {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.wl-btns button:disabled {
+  opacity: 0.6;
+}
+.wl-box .err {
+  min-height: 0;
+  margin: 4px 0 8px;
+}
+
 /* cards */
 .item {
   background: var(--surface);

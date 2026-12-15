@@ -11,8 +11,9 @@ export const HTTP = {
   timeoutMs: 15_000,
   retries: 1, // one retry on network errors, 429 and 5xx
   perHost: 2, // concurrent requests per host
-  maxRequests: 150, // per run; the design's ~70 plus README/title lookups and headroom
-  pacedHosts: { 'news.google.com': 1200 }, // min ms between requests
+  maxRequests: 250, // per run: about 70 for the streams, up to 80 for a 15-symbol watchlist, headroom
+  // min ms between requests: Finnhub's free tier allows 60 a minute, SEC asks for at most 10 a second
+  pacedHosts: { 'news.google.com': 1200, 'finnhub.io': 1100, 'data.sec.gov': 150, 'www.sec.gov': 150 },
 };
 export const SOURCE_TIMEOUT_MS = 60_000;
 
@@ -251,6 +252,21 @@ export const AINEWS = { maxEvents: 25, partChars: 12_000 };
 
 // Group and screen (§3.3).
 export const GROUP = { maxStoryUnits: 40, keepRate: [0.4, 0.9], recentDays: 14 };
+
+// The watchlist (§3.11): at most maxSymbols from the profile's Watchlist: line; news items kept per
+// symbol and for the whole call; days an item or filing stays "already shown"; earnings look-ahead.
+export const WATCHLIST = {
+  maxSymbols: 15,
+  perSymbolItems: 40,
+  totalItems: 150,
+  seenDays: 3,
+  earningsDays: 7,
+  newsDates: 4, // at most this many UTC dates of company news (one call each)
+  // A hung provider can't hold up the brief: no new request after budgetMs, or after this many
+  // failures in a row (a request can take 32 s: a 15 s timeout, a pause and one retry).
+  budgetMs: 180_000,
+  maxFailuresInARow: 3,
+};
 
 // Popularity evidence (§3.4): v1 thresholds fitted to 9/24; refit after 14 days of logs.
 export const POPULARITY = {

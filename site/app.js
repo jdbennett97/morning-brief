@@ -3,6 +3,7 @@
 // headline list and the collapsed "Didn't make the cut" list. Every card and list story has
 // one-tap thumbs, and every cut story a "Should've been in" button; taps go out through the
 // rating queue (queue.js). The listen button reads an article aloud with the browser's speech.
+// The watchlist section's Edit box changes the symbols the next brief watches (/api/watchlist).
 
 import { createQueue } from './queue.js';
 
@@ -31,6 +32,7 @@ const ICONS = {
   play: '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/>',
   stop: '<rect width="18" height="18" x="3" y="3" rx="2"/>',
   wait: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
 };
 const icon = (name) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -131,6 +133,7 @@ function render(ed, today) {
   const H = [];
   if (ed.edition < today)
     H.push(`<p class="banner stale">Today's brief isn't out yet. This is ${esc(dateLabel(ed.edition))}'s.</p>`);
+  if (ed.watchlist) H.push(watchlist(ed.watchlist));
   if (ed.summary?.line) H.push(`<p class="stat">${esc(ed.summary.line)}</p>`);
   if (ed.banner) H.push(`<p class="banner ${esc(ed.status)}">${esc(ed.banner)}</p>`);
   if (ed.notices?.length) H.push(`<ul class="notices">${ed.notices.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`);
@@ -145,6 +148,11 @@ function render(ed, today) {
   if (!cards.length && !ed.list?.length && !ed.unranked?.length)
     H.push('<div class="status">Nothing cleared the bar today.</div>');
   if (ed.below_cut?.length) H.push(cut(ed.below_cut));
+  if (!ed.watchlist)
+    H.push(
+      '<p class="wl-quiet"><button class="wl-editbtn" type="button" data-wl="edit">Add a watchlist</button></p>',
+      BOX,
+    );
   $('content').innerHTML = H.join('');
   const at = new Date(ed.generated_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   $('foot').textContent = `Generated at ${at} · ${ed.status}`;
@@ -152,6 +160,177 @@ function render(ed, today) {
 }
 
 const section = (title) => `<div class="section-title">${esc(title)}</div>`;
+
+// ---- the watchlist (docs/DESIGN.md §3.11): news and filings, no thumbs ----
+
+const signed = (x) => (x == null ? '' : `${x > 0 ? '+' : ''}${x.toFixed(1)}%`);
+const outLink = (url, text) => `<a href="${href(url)}" target="_blank" rel="noopener">${esc(text)}</a>`;
+
+function wlMove(s) {
+  if (s.pct == null) return '<span class="wl-label">no quote</span>';
+  const tone = s.stale ? 'stale' : s.pct > 0 ? 'up' : s.pct < 0 ? 'down' : '';
+  return `<span class="wl-move ${tone}">${esc(signed(s.pct))}</span><span class="wl-label">${esc(s.stale ? `${s.label} · no trading since` : s.label)}</span>`;
+}
+
+function wlRow(s) {
+  const head = `<span class="wl-sym">${esc(s.symbol)}</span>${wlMove(s)}`;
+  const earn = s.earnings ? `<div class="wl-earn">${esc(s.earnings.label)}</div>` : '';
+  const body = [
+    ...s.events.map(
+      (ev) => `<div class="wl-ev">
+        <div class="wl-evh">${esc(ev.headline)}</div>
+        <div class="meta">${esc(ev.timing)}</div>
+        <p class="summary">${esc(ev.what_happened)}</p>
+        <div class="links">${ev.links.map((l) => outLink(l.url, l.label)).join(' · ')}</div>
+      </div>`,
+    ),
+    ...s.filings.map(
+      (f) =>
+        `<div class="wl-ev">${outLink(f.url, `SEC ${f.form}`)}: ${esc(f.what)} <span class="wl-label">${esc(f.date)}</span></div>`,
+    ),
+  ];
+  if (!body.length) return `<div class="wl-row">${head}${earn}</div>`;
+  const top = s.events[0]?.headline ?? `SEC ${s.filings[0].form}: ${s.filings[0].what}`;
+  const more = body.length - 1;
+  return `<details class="wl-row"><summary>${head}<div class="wl-top">${esc(top)}${more ? ` <span class="wl-label">+${more} more</span>` : ''}</div>${earn}</summary>${body.join('')}</details>`;
+}
+
+function watchlist(w) {
+  const market = (w.market ?? []).map((m) => `${m.label} ${signed(m.pct)}`).join(' · ');
+  const H = [
+    `<div class="section-title">Your watchlist${market ? ` · ${esc(market)}` : ''}<button class="wl-editbtn" type="button" data-wl="edit">Edit</button></div>`,
+    BOX,
+  ];
+  if (w.notices?.length) H.push(`<ul class="notices">${w.notices.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`);
+  const symbols = w.symbols ?? [];
+  const busy = symbols.filter((s) => s.events.length || s.filings.length || s.earnings);
+  const quiet = symbols.filter((s) => !busy.includes(s));
+  H.push(...busy.map(wlRow));
+  if (quiet.length)
+    H.push(
+      `<div class="wl-quiet">No news: ${quiet.map((s) => `${esc(s.symbol)} ${esc(signed(s.pct) || 'no quote')}`).join(', ')}</div>`,
+    );
+  H.push('<p class="wl-quiet">News and filings only, not investment advice. Data: Finnhub, SEC EDGAR.</p>');
+  return `<section class="wl">${H.join('')}</section>`;
+}
+
+// ---- the watchlist box (W2): the list the next brief uses, saved whole ----
+
+const BOX = '<div id="wlBox" class="wl-box" hidden></div>';
+const MAX_SYMBOLS = 15; // WATCHLIST.maxSymbols in engine/config.mjs
+// One entry of a Watchlist line, as parseWatchlist in engine/lib/profile.mjs reads it (the function checks again).
+const ENTRY = /^\s*([A-Za-z]{1,5}(?:[.-][A-Za-z]{1,2})?)\s*(?:\(([^()]*)\))?\s*$/;
+let wlList = []; // the symbols in the open box: [{ symbol, aliases }]
+
+const wlLine = () =>
+  wlList.map((s) => (s.aliases.length ? `${s.symbol} (${s.aliases.join('; ')})` : s.symbol)).join(', ');
+
+/** Fetch /api/watchlist with the key; null after a 401 (the gate is back up). */
+async function wlFetch(options = {}) {
+  const res = await fetch('/api/watchlist', {
+    ...options,
+    headers: { 'content-type': 'application/json', 'x-digest-key': secret() },
+    cache: 'no-store',
+  });
+  if (res.status !== 401) return res;
+  lock("That key didn't work. Enter it again.");
+  return null;
+}
+
+async function wlOpen() {
+  const box = $('wlBox');
+  if (!box.hidden) return wlClose();
+  box.hidden = false;
+  box.innerHTML = '<div class="wl-quiet">Loading…</div>';
+  let body;
+  try {
+    const res = await wlFetch();
+    if (!res) return;
+    body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error ?? `error ${res.status}`);
+    wlList = body.symbols;
+  } catch (e) {
+    box.innerHTML = `<div class="err">Couldn't load the watchlist (${esc(e.message)}).</div>`;
+    return;
+  }
+  box.innerHTML = `<div class="wl-chips" id="wlChips"></div>
+    <form class="wl-add" data-wl="add">
+      <input id="wlInput" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" placeholder="Add symbols, like MSFT" aria-label="Add symbols">
+      <button type="submit">Add</button>
+    </form>
+    <p class="wl-quiet">Up to ${MAX_SYMBOLS}. Other names to match go in parentheses: MSFT (Satya Nadella). Changes show in the next brief.</p>
+    <div class="err" id="wlErr" role="alert"></div>
+    <div class="wl-btns"><button type="button" data-wl="cancel">Cancel</button><button type="button" class="primary" data-wl="save">Save</button></div>`;
+  wlPaint();
+  if (body.rejected?.length) {
+    // entries of the profile line that aren't symbols: in the field, so a save can't drop them unseen
+    $('wlInput').value = body.rejected.join(', ');
+    $('wlErr').textContent =
+      `Your profile's Watchlist line also has: ${body.rejected.join(', ')}. Fix or delete these before saving.`;
+  }
+}
+
+function wlClose() {
+  $('wlBox').hidden = true;
+  $('wlBox').innerHTML = '';
+}
+
+function wlPaint() {
+  $('wlChips').innerHTML = wlList.length
+    ? wlList
+        .map(
+          (s) =>
+            `<span class="wl-chip">${esc(s.symbol)}${s.aliases.length ? ` <span class="wl-label">(${esc(s.aliases.join('; '))})</span>` : ''}<button type="button" data-wl="remove" data-sym="${esc(s.symbol)}" aria-label="Remove ${esc(s.symbol)}">${icon('x')}</button></span>`,
+        )
+        .join('')
+    : '<span class="wl-quiet">No symbols yet.</span>';
+}
+
+/** Add the input's entries (comma-separated); what isn't a new symbol stays in the field with a message. */
+function wlAdd() {
+  const input = $('wlInput');
+  const bad = [];
+  for (const entry of input.value.split(',')) {
+    if (!entry.trim()) continue;
+    const m = ENTRY.exec(entry);
+    const symbol = m?.[1].toUpperCase().replace('-', '.');
+    if (!m || wlList.length >= MAX_SYMBOLS || wlList.some((s) => s.symbol === symbol)) {
+      bad.push(entry.trim());
+      continue;
+    }
+    const aliases = (m[2] ?? '')
+      .split(';')
+      .map((a) => a.trim())
+      .filter(Boolean);
+    wlList.push({ symbol, aliases });
+  }
+  input.value = bad.join(', ');
+  $('wlErr').textContent = bad.length
+    ? `Not added: ${bad.join(', ')}. Use 1-5 letters (BRK.B for a share class), no repeats, up to ${MAX_SYMBOLS}.`
+    : '';
+  wlPaint();
+  return !bad.length;
+}
+
+async function wlSave(btn) {
+  if (!wlAdd()) return; // typed but not added: say so before saving without it
+  btn.disabled = true;
+  try {
+    const res = await wlFetch({ method: 'POST', body: JSON.stringify({ watchlist: wlLine() }) });
+    if (!res) return;
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      $('wlErr').textContent = body.error ?? `Couldn't save (error ${res.status}). Try again.`;
+      return;
+    }
+    wlClose();
+    toast('Saved. The next brief uses it.');
+  } catch {
+    $('wlErr').textContent = 'Network error. Try again.';
+  } finally {
+    btn.disabled = false;
+  }
+}
 
 const headline = (text, url, followup) =>
   `<a class="t" href="${href(url)}" target="_blank" rel="noopener">${esc(text)}</a>${followup ? '<span class="pill">Update</span>' : ''}`;
@@ -253,6 +432,18 @@ $('content').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (b?.dataset.rate) rate(b.dataset.id, b.dataset.rate);
   else if (b?.classList.contains('play')) toggleSpeech(b);
+  else if (b?.dataset.wl === 'edit') wlOpen();
+  else if (b?.dataset.wl === 'cancel') wlClose();
+  else if (b?.dataset.wl === 'save') wlSave(b);
+  else if (b?.dataset.wl === 'remove') {
+    wlList = wlList.filter((s) => s.symbol !== b.dataset.sym);
+    wlPaint();
+  }
+});
+$('content').addEventListener('submit', (e) => {
+  if (e.target.dataset.wl !== 'add') return;
+  e.preventDefault();
+  wlAdd();
 });
 $('content').addEventListener('input', (e) => {
   const id = e.target.dataset?.note;

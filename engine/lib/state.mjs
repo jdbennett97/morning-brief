@@ -1,6 +1,6 @@
 // Engine state between runs (docs/DESIGN.md §6.3): seen-sets for diff sources, per-source
-// health, entries deferred by per-feed caps, story memory (shown cards) and listed overflow
-// headlines.
+// health, entries deferred by per-feed caps, story memory (shown cards), listed overflow
+// headlines, and what the watchlist showed (§3.11).
 //
 // A published run (--publish) keeps state in the store (lib/store.mjs), saved with each edition.
 // Dev runs keep it in a folder, out/state/ by default (git-ignored). Either way it is written only
@@ -16,6 +16,7 @@ const FILES = {
   deferred: 'deferred.json',
   stories: 'stories.json',
   listed: 'listed.json',
+  watchlist: 'watchlist.json', // { session, edition, seen: { key: edition } } (§3.11)
 };
 
 function readJson(file, fallback) {
@@ -35,6 +36,7 @@ export function stateFromDocs(docs = {}, dir = null) {
     deferred: docs.deferred ?? {},
     stories: docs.stories ?? {},
     listed: docs.listed ?? {},
+    watchlist: docs.watchlist ?? {},
   };
 }
 
@@ -50,6 +52,7 @@ export function stateToDocs(state) {
     deferred: state.deferred,
     stories: state.stories ?? {},
     listed: state.listed ?? {},
+    watchlist: state.watchlist ?? {},
   };
 }
 
@@ -93,6 +96,7 @@ export function saveState(state, dir = state.dir) {
   fs.writeFileSync(path.join(dir, FILES.deferred), `${JSON.stringify(docs.deferred, null, 1)}\n`);
   fs.writeFileSync(path.join(dir, FILES.stories), perLine(docs.stories));
   fs.writeFileSync(path.join(dir, FILES.listed), perLine(docs.listed));
+  fs.writeFileSync(path.join(dir, FILES.watchlist), `${JSON.stringify(docs.watchlist, null, 1)}\n`);
 }
 
 /** Every model id the OpenRouter and HF org seen-sets know, normalized (for version bumps, §3.6). */

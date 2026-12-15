@@ -1,6 +1,6 @@
 // Where the engine's data lives between runs (docs/DESIGN.md §7.3): editions, run summaries,
-// state, the reader profile, feedback (thumbs from the site and imported labels), labeled days and
-// evals. One interface, two backends:
+// state, the reader profile, the watchlist saved from the page, feedback (thumbs from the site and
+// imported labels), labeled days and evals. One interface, two backends:
 //   files     a folder (out/store/ by default), and interests.md for the profile: local runs,
 //             tests, a no-key demo
 //   supabase  Supabase Postgres through its REST API (tables in db/schema.sql)
@@ -116,6 +116,11 @@ function fileStore(root) {
         if (d < daysBefore(edition, keepDays)) fs.rmSync(p('state', d), { recursive: true });
     },
     getProfile: async () => readProfileFile(), // interests.md, edited in place
+    getWatchlist: async () => (fs.existsSync(p('watchlist.txt')) ? fs.readFileSync(p('watchlist.txt'), 'utf8') : null),
+    async putWatchlist(text) {
+      fs.mkdirSync(root, { recursive: true });
+      fs.writeFileSync(p('watchlist.txt'), text);
+    },
     async addRatings(rows) {
       const all = readLines(feedback);
       const known = new Set(all.map((r) => r.tap_id));
@@ -176,6 +181,9 @@ function supabaseStore(db) {
     },
     putProfile: (text) =>
       db.upsert('settings', [{ key: 'profile', value: text, updated_at: new Date().toISOString() }], 'key'),
+    getWatchlist: async () => one(await db.select('settings', 'key=eq.watchlist'))?.value ?? null,
+    putWatchlist: (text) =>
+      db.upsert('settings', [{ key: 'watchlist', value: text, updated_at: new Date().toISOString() }], 'key'),
     addRatings: (rows) => db.insert('feedback', rows, { ignoreDuplicates: 'tap_id' }),
     labels: async (day) =>
       (await db.select('feedback', `source=eq.labels&edition=eq.${day}&order=id`)).map(feedbackToLabel),

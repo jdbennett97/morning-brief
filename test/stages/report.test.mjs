@@ -7,7 +7,7 @@ import { makeItem } from '../../engine/lib/item.mjs';
 import { memoryIndex } from '../../engine/lib/memory.mjs';
 import { assembleStory } from '../../engine/stages/assemble.mjs';
 import { normalize } from '../../engine/stages/normalize.mjs';
-import { buildEdition, renderReport } from '../../engine/stages/report.mjs';
+import { buildEdition, editionFile, renderReport } from '../../engine/stages/report.mjs';
 import { select } from '../../engine/stages/select.mjs';
 
 test('report (LLM stages, no cards written): the picked stories are shown as headlines, and a flag is not repeated as a notice', () => {
@@ -249,6 +249,20 @@ test('edition: the headline list carries each story\'s summary; "didn\'t make th
     e.below_cut.map((x) => [x.id, x.scores, x.urls]),
     [['c', { importance: 2, relevance: 3 }, ['https://a.com/c']]],
   );
+  assert.equal('watchlist' in e, false, 'no watchlist field without a watchlist');
+  const section = { status: 'ok', notices: [], market: [], symbols: [] };
+  const withList = buildEdition(
+    { edition: '2026-09-25' },
+    {
+      assemble: { stories: [st('l'), st('c'), st('y')] },
+      select: sel,
+      judge: { judged: { l: j('l'), c: j('c'), y: j('y') } },
+      cards: { cards: [], list },
+      watchlist: { section, report: null },
+    },
+    { status: 'ok', reasons: [] },
+  );
+  assert.deepEqual(withList.watchlist, section);
 });
 
 test('report: the LLM calls recorded in the run folder are listed, with what Azure billed', () => {
@@ -271,6 +285,11 @@ test('report: the LLM calls recorded in the run folder are listed, with what Azu
   });
   fs.writeFileSync(path.join(outDir, 'llm', '01-judge.json'), JSON.stringify(entry('judge', 0.0065)));
   fs.writeFileSync(path.join(outDir, 'llm', '02-list.json'), JSON.stringify(entry('list', 0.0002)));
+  // A JSON parse error quotes the answer, which names symbols: the report keeps only its kind.
+  const wl = entry('watchlist', 0);
+  wl.entry.error = `bad_json: Unexpected token 'x', ..."symbol":"ZZZZ"x... is not valid JSON`;
+  wl.entry.tries = [{ status: 429, error: 'slow down on ZZZZ' }];
+  fs.writeFileSync(path.join(outDir, 'llm', '03-watchlist.json'), JSON.stringify(wl));
   fs.writeFileSync(path.join(outDir, 'llm', 'notes.txt'), 'not a call record');
   const items = [makeItem({ id: 'hn:1', source: 'hn', family: 'community', title: 'T', url: 'https://a.com/t' })];
   const fetch = {
@@ -283,7 +302,36 @@ test('report: the LLM calls recorded in the run folder are listed, with what Azu
     notices: [],
   };
   const html = renderReport({ outDir }, { fetch, normalize: normalize(items) }, { status: 'ok', reasons: [] });
-  assert.match(html, /<h2>LLM calls \(2\)<\/h2>/);
+  assert.match(html, /<h2>LLM calls \(3\)<\/h2>/);
+  assert.match(html, /<td>watchlist<\/td>.*<td>bad_json<\/td><td>429<\/td>/);
+  assert.doesNotMatch(html, /ZZZZ/);
   assert.match(html, /<td>01-judge\.json<\/td><td>judge<\/td>/);
   assert.match(html, /\$0\.0067 billed to the Azure credit/);
+});
+
+test('watchlist: in the stored edition, but not in edition.json or report.html (they go into the public artifact)', () => {
+  const items = [makeItem({ id: 'hn:1', source: 'hn', family: 'community', title: 'T', url: 'https://a.com/t' })];
+  const fetch = {
+    edition: '2026-11-26',
+    now: '2026-11-26T13:05:00.000Z',
+    since: '2026-11-25T01:05:00.000Z',
+    replay: true,
+    items,
+    health: [{ source: 'hn', ok: true, parsed: 1, emitted: 1, ms: 1, notes: [], error: null }],
+    notices: [],
+  };
+  const watchlist = {
+    section: {
+      status: 'partial',
+      notices: ['Watchlist: no quote for QQQZ today'],
+      market: [],
+      symbols: [{ symbol: 'ZZZZ', name: 'Zeez', events: [{ headline: 'Zeez wins' }], filings: [] }],
+    },
+    report: { calls: 9, failed: 1, flags: [] },
+  };
+  const html = renderReport({}, { fetch, normalize: normalize(items), watchlist }, { status: 'ok', reasons: [] });
+  assert.match(html, /<h2>Watchlist<\/h2>\n<p>partial · 1 symbols · 1 events · 1 notices · 9 calls, 1 failed/);
+  assert.doesNotMatch(html, /ZZZZ|QQQZ|Zeez/);
+  const edition = { schema: 2, edition: '2026-11-26', watchlist: watchlist.section };
+  assert.deepEqual(JSON.parse(editionFile(edition)), { schema: 2, edition: '2026-11-26' });
 });

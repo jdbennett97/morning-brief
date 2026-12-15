@@ -21,8 +21,8 @@ export function fakeHttp(bodies) {
   const log = [];
   return {
     log,
-    async get(url, { label, as = 'text', optional = false } = {}) {
-      log.push({ label, url, optional });
+    async get(url, { label, as = 'text', optional = false, headers = {} } = {}) {
+      log.push({ label, url, optional, headers });
       const b = bodies[label];
       if (b === undefined) return { ok: false, status: null, body: null, json: null, error: 'replay_miss', label };
       const { status = 200, body } = typeof b === 'string' ? { body: b } : b;

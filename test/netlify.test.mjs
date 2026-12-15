@@ -4,12 +4,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { STORE } from '../engine/config.mjs';
+import { parseProfile, readProfileFile } from '../engine/lib/profile.mjs';
 import { openStore } from '../engine/lib/store.mjs';
 import { editionDate } from '../engine/lib/time.mjs';
 import digest from '../netlify/functions/digest.mjs';
 import feedback, { findStory } from '../netlify/functions/feedback.mjs';
 import readArticle from '../netlify/functions/read-article.mjs';
 import { dispatch } from '../netlify/functions/trigger-digest.mjs';
+import watchlist from '../netlify/functions/watchlist.mjs';
 
 const KEY = 'test-key';
 const SITE = 'https://brief.example';
@@ -157,6 +159,38 @@ test('feedback: rows carry the story as shown (URLs, placement, scores); retried
   });
   assert.equal(findStory(EDITION, 's_list').placement, 'list');
   assert.equal(findStory(null, 's_list'), null);
+});
+
+test('watchlist: the gate, the profile line until the box saves, the format check, and an empty list', async (t) => {
+  const { store } = setup(t);
+  const symbols = async () => (await (await watchlist(get('/api/watchlist'))).json()).symbols;
+  assert.equal((await watchlist(get('/api/watchlist', null))).status, 401);
+  assert.equal((await watchlist(post('/api/watchlist', { watchlist: 'ZZZZ' }, 'wrong-key'))).status, 401);
+  const del = new Request(`${SITE}/api/watchlist`, { method: 'DELETE', headers: { 'x-digest-key': KEY } });
+  assert.equal((await watchlist(del)).status, 405);
+  // Before a save: the profile's Watchlist line (the files store reads interests.md, or the example),
+  // with the entries that aren't symbols, which the box shows rather than dropping on the first save.
+  assert.deepEqual(await (await watchlist(get('/api/watchlist'))).json(), parseProfile(readProfileFile()).watchlist);
+
+  assert.equal((await watchlist(post('/api/watchlist', 'not json'))).status, 400);
+  assert.equal((await watchlist(post('/api/watchlist', { watchlist: ['ZZZZ'] }))).status, 400);
+  assert.equal((await watchlist(post('/api/watchlist', { watchlist: 'ZZZZ, '.repeat(400) }))).status, 400);
+  const bad = await watchlist(post('/api/watchlist', { watchlist: 'ZZZZ, not a symbol, zzzz' }));
+  assert.equal(bad.status, 400);
+  assert.match((await bad.json()).error, /: not a symbol, zzzz$/); // a repeat is rejected too
+  assert.equal(await store.getWatchlist(), null, 'a rejected list saves nothing');
+
+  const ok = await watchlist(post('/api/watchlist', { watchlist: 'zzzz, QQQZ (Quux Corp; Jane Doe) ' }));
+  const saved = [
+    { symbol: 'ZZZZ', aliases: [] },
+    { symbol: 'QQQZ', aliases: ['Quux Corp', 'Jane Doe'] },
+  ];
+  assert.deepEqual(await ok.json(), { symbols: saved });
+  assert.equal(await store.getWatchlist(), 'zzzz, QQQZ (Quux Corp; Jane Doe)');
+  assert.deepEqual(await symbols(), saved);
+  // Removing every symbol saves an empty list, which doesn't bring the profile line back.
+  assert.equal((await watchlist(post('/api/watchlist', { watchlist: '' }))).status, 200);
+  assert.deepEqual(await symbols(), []);
 });
 
 test('read-article: the gate, http(s) URLs only, and text from the shared extractor', async (t) => {

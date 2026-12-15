@@ -33,22 +33,23 @@ export function createHttp({
     const h = hosts.get(host) ?? hosts.set(host, { active: 0, queue: [], last: 0 }).get(host);
     if (h.active >= perHost) await new Promise((r) => h.queue.push(r));
     h.active++;
-    const gap = pacedHosts[host] ?? 0;
-    const wait = h.last + gap - Date.now();
-    if (gap && wait > 0) await sleep(wait);
-    h.last = Date.now();
+    // Reserve the next slot before waiting, so a second request in flight queues behind it
+    // instead of reading the same `last` and leaving at the same moment.
+    const at = Math.max(Date.now(), h.last + (pacedHosts[host] ?? 0));
+    h.last = at;
+    if (at > Date.now()) await sleep(at - Date.now());
     return () => {
       h.active--;
       h.queue.shift()?.();
     };
   }
 
-  async function fetchWithRetry(url, headers) {
+  async function fetchWithRetry(url, headers, redirect) {
     for (let attempt = 0; ; attempt++) {
       try {
         const res = await fetch(url, {
           headers: { 'user-agent': userAgent, ...headers },
-          redirect: 'follow',
+          redirect,
           signal: AbortSignal.timeout(timeoutMs),
         });
         const body = await res.text();
@@ -77,7 +78,10 @@ export function createHttp({
    * network or HTTP errors; the caller decides what a failure means for its health.
    * `optional: true` marks enrichment requests (e.g. a README) whose absence in a replay is fine.
    */
-  async function get(url, { label, as = 'text', optional = false, headers = {}, source = null } = {}) {
+  async function get(
+    url,
+    { label, as = 'text', optional = false, headers = {}, source = null, redirect = 'follow' } = {},
+  ) {
     if (!label) throw new Error(`http.get needs a label (${url})`);
     if (labels.has(label)) throw new Error(`duplicate http label in one run: ${label}`);
     labels.add(label);
@@ -98,7 +102,7 @@ export function createHttp({
         count++;
         const release = await acquire(new URL(url).host);
         try {
-          rec = await fetchWithRetry(url, headers);
+          rec = await fetchWithRetry(url, headers, redirect);
         } finally {
           release();
         }

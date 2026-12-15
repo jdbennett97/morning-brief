@@ -1,10 +1,41 @@
 // The reader profile, interests.md (docs/DESIGN.md §5.2): Strong, Some, Avoid and Tone lines.
 // The judge picks `matched_interest` from an enum built from these lines, and code clamps
 // relevance to that bucket's range, so relevance measures topic fit only. A Subscriptions line
-// lists the outlets you can read (config OUTLETS.yours); the judge never sees it.
+// lists the outlets you can read (config OUTLETS.yours); the judge never sees it. A Watchlist line
+// lists symbols for the watchlist stage (§3.11), aliases inside parentheses separated by ";":
+// "Watchlist: AAPL, MSFT (Microsoft; Satya Nadella)". The judge never sees it either. Once the
+// page's watchlist box has saved a list (the store's `watchlist` setting, in the same format), that
+// list replaces the line.
 
 import fs from 'node:fs';
-import { PROFILE_EXAMPLE, PROFILE_PATH } from '../config.mjs';
+import { PROFILE_EXAMPLE, PROFILE_PATH, WATCHLIST } from '../config.mjs';
+
+/** The Watchlist line: { symbols: [{ symbol, aliases }], rejected: [entries that aren't a symbol, or past the cap] }. */
+export function parseWatchlist(s) {
+  const symbols = [];
+  const rejected = [];
+  for (const entry of s.replace(/\.\s*$/, '').split(',')) {
+    const m = /^\s*([A-Za-z]{1,5}(?:[.-][A-Za-z]{1,2})?)\s*(?:\(([^()]*)\))?\s*$/.exec(entry);
+    const symbol = m?.[1].toUpperCase().replace('-', '.'); // Finnhub writes a share class BRK.B
+    if (!entry.trim()) continue;
+    if (!m || symbols.length >= WATCHLIST.maxSymbols || symbols.some((x) => x.symbol === symbol)) {
+      rejected.push(entry.trim());
+      continue;
+    }
+    const aliases = (m[2] ?? '')
+      .split(';')
+      .map((a) => a.trim())
+      .filter(Boolean);
+    symbols.push({ symbol, aliases });
+  }
+  return { symbols, rejected };
+}
+
+/**
+ * The watchlist a run uses (§3.11): the list saved from the page's box when there is one (even an
+ * empty one), else the profile's Watchlist line.
+ */
+export const activeWatchlist = (profile, saved) => (saved == null ? profile.watchlist : parseWatchlist(saved));
 
 const RANGES = { strong: [3, 5], some: [2, 4], none: [1, 2], avoid: [1, 1] };
 
@@ -28,6 +59,7 @@ export function parseProfile(md) {
     avoid,
     tone,
     subscriptions,
+    watchlist: parseWatchlist(line('Watchlist')),
     // the judge's matched_interest enum
     interests: [
       ...strong.map((x) => `strong: ${x}`),

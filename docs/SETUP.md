@@ -10,11 +10,13 @@ How to run Morning Brief yourself: locally first, then with a database, then dep
    - `Strong interest in`, `Some interest in` and `Avoid`: comma-separated topics. The judge scores each story's relevance against them.
    - `Tone`: what kind of sources you prefer.
    - `Subscriptions`: news sites you can read past their paywall (domains, comma-separated, or nothing). A news story links to one of them when it covered the story.
+   - `Watchlist` (optional): up to 15 US-listed symbols for the watchlist section at the top of the page, with aliases in parentheses separated by `;` (`Watchlist: AAPL, MSFT (Microsoft; Satya Nadella)`). It shows news and SEC filings, not advice (DESIGN §3.11). On the published site you can also edit the list from the page (the section's Edit link, or "Add a watchlist" at the bottom); once you save there, that list replaces this line.
 
    Without `interests.md`, local runs use the example and say so.
 4. **Keys.** Copy `.env.example` to `.env` (git-ignored) and fill it in:
    - `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_API_KEY`: an Azure OpenAI resource with a deployment named `gpt-6-luna` (the judge and the bulk steps, `LLM.models` in `engine/config.mjs`).
    - `GEMINI_API_KEY`: the backup judge (Gemini Flash-Lite, free tier, from Google AI Studio).
+   - For a watchlist: `FINNHUB_API_KEY`, a free key from [finnhub.io](https://finnhub.io) (its free tier is for personal use: bring your own key, and don't publish editions or screenshots containing its data), and `SEC_USER_AGENT`, the contact SEC EDGAR asks every caller to name, such as `morning-brief you@example.com`.
 5. Run it:
    - `node engine/run.mjs --no-llm`: the sources only, free. It prints each stream's health.
    - `node engine/run.mjs`: a full dry run, about $0.03-0.04 of GPT-6 Luna. The report is `out/runs/<edition>/report.html`, the brief `edition.json`, and state is kept in `out/state/`.
@@ -49,6 +51,7 @@ GitHub Actions runs the engine each morning (`.github/workflows/digest.yml`), Ne
    - `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_API_KEY`
    - `GEMINI_API_KEY`
    - `SUPABASE_URL` and `SUPABASE_SECRET_KEY`
+   - for a watchlist, `FINNHUB_API_KEY` and `SEC_USER_AGENT`
 
    The values are the ones in your `.env`. From a terminal, `gh secret set <NAME>` asks for each value instead.
 2. Make sure the database has your profile: `node tools/store.mjs push-profile`. A published run reads it from there and stops if it's missing.

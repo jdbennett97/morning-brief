@@ -42,10 +42,13 @@ async function check() {
 async function pushProfile() {
   const text = fs.readFileSync(PROFILE_PATH, 'utf8');
   const p = parseProfile(text); // refuse a profile the engine can't read
-  await openStore({ backend: 'supabase' }).putProfile(text);
+  const db = openStore({ backend: 'supabase' });
+  await db.putProfile(text);
   console.log(
     `Uploaded ${PROFILE_PATH}: ${p.strong.length} strong, ${p.some.length} some and ${p.avoid.length} avoid interests, ${p.subscriptions.length} subscriptions.`,
   );
+  if (p.watchlist.symbols.length && (await db.getWatchlist()) != null)
+    console.log("Its Watchlist line isn't used: the page's watchlist box saved a list, which replaces it.");
 }
 
 const COMMANDS = {

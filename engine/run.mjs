@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Morning Brief engine CLI (docs/DESIGN.md §7). Stages: fetch → extract → normalize → group →
-// assemble → judge → select → cards → remember → report. Every stage output is saved as
-// NN-<stage>.json in the run folder, so --from can resume from saved outputs.
+// assemble → judge → select → cards → remember → watchlist → report. Every stage output is saved as
+// NN-<stage>.json in the run folder, so --from can resume from saved outputs. The watchlist (§3.11)
+// comes after remember so the earlier stages keep their numbers, and it never changes the status.
 //
 //   node engine/run.mjs                          live dry run; outputs in out/runs/<edition>/ (a rerun: <edition>-<HHMMSS>/)
 //   node engine/run.mjs --no-llm                 sources only: fetch → normalize → report
@@ -41,14 +42,26 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { HTTP, LLM, OUTLETS, UA } from './config.mjs';
 import { createHttp } from './lib/http.mjs';
 import { createLlm } from './lib/llm.mjs';
-import { parseProfile, readProfileFile } from './lib/profile.mjs';
+import { activeWatchlist, parseProfile, readProfileFile } from './lib/profile.mjs';
 import { costOf, publish, secondsSince, triggerNotice } from './lib/publish.mjs';
 import { loadState, saveState } from './lib/state.mjs';
 import { runStatus } from './lib/status.mjs';
 import { openStore, PUBLISHED } from './lib/store.mjs';
 import { editionDate, windowStart } from './lib/time.mjs';
 
-const STAGES = ['fetch', 'extract', 'normalize', 'group', 'assemble', 'judge', 'select', 'cards', 'remember', 'report'];
+const STAGES = [
+  'fetch',
+  'extract',
+  'normalize',
+  'group',
+  'assemble',
+  'judge',
+  'select',
+  'cards',
+  'remember',
+  'watchlist',
+  'report',
+];
 const NO_LLM = ['fetch', 'normalize', 'report'];
 const STAGES_DIR = fileURLToPath(new URL('./stages/', import.meta.url));
 const fileOf = (dir, name) => path.join(dir, `${String(STAGES.indexOf(name) + 1).padStart(2, '0')}-${name}.json`);
@@ -168,6 +181,13 @@ async function main() {
 
     const profile = opt['no-llm'] ? null : parseProfile(store ? await store.getProfile() : readProfileFile());
     if (profile) OUTLETS.yours = profile.subscriptions; // stories link to an outlet you can open first
+    // A failed read costs only the watchlist (its section says why), never the brief, and never falls
+    // back to the profile line, which the page's saved list may have replaced.
+    if (profile && store)
+      profile.watchlist = await store.getWatchlist().then(
+        (saved) => activeWatchlist(profile, saved),
+        (e) => ({ symbols: [], rejected: [], error: e.message }),
+      );
 
     const ctx = {
       edition,
@@ -197,7 +217,9 @@ async function main() {
     for (const [i, name] of stages.entries()) {
       if (name === 'report') break; // runs last, once the status is known
       if (i < start) {
-        outputs[name] = JSON.parse(fs.readFileSync(fileOf(outDir, name), 'utf8'));
+        // a run folder from before the watchlist has no output for it
+        if (name !== 'watchlist' || fs.existsSync(fileOf(outDir, name)))
+          outputs[name] = JSON.parse(fs.readFileSync(fileOf(outDir, name), 'utf8'));
         continue;
       }
       current = name;

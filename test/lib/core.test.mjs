@@ -13,6 +13,26 @@ import { editionDate, isWeekend, windowStart } from '../../engine/lib/time.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mb-'));
 
+test('http pacing: requests queued for a paced host leave a gap apart, not in pairs', async () => {
+  const real = globalThis.fetch;
+  const starts = [];
+  globalThis.fetch = async () => {
+    starts.push(Date.now());
+    return new Response('{}', { status: 200 });
+  };
+  try {
+    const http = createHttp({ mode: 'live', dir: tmp(), userAgent: 't', perHost: 2, pacedHosts: { 'p.test': 150 } });
+    await Promise.all(['a', 'b', 'c', 'd'].map((x) => http.get(`https://p.test/${x}`, { label: x })));
+    const gaps = starts.slice(1).map((t, i) => t - starts[i]);
+    assert.ok(
+      gaps.every((g) => g >= 100), // 150 ms slots; timers can fire late, so allow some jitter (the bug gave 3 ms)
+      `gaps ${gaps.join(', ')} ms`,
+    );
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
 test('http replay reads probe recordings and statuses from summary.json', async () => {
   const dir = tmp();
   fs.writeFileSync(path.join(dir, 'hn_algolia.gz'), zlib.gzipSync('{"hits":[]}'));

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parseProfile, profileText } from '../../engine/lib/profile.mjs';
+import { activeWatchlist, parseProfile, profileText } from '../../engine/lib/profile.mjs';
 import { publish, triggerNotice } from '../../engine/lib/publish.mjs';
 import { loadState } from '../../engine/lib/state.mjs';
 import { openStore } from '../../engine/lib/store.mjs';
@@ -199,6 +199,10 @@ test('supabase store: the secret key goes only in the apikey header; taps, runs,
   await store.putProfile('Strong interest in: x.');
   await store.putProfile('Strong interest in: y.');
   assert.equal(await store.getProfile(), 'Strong interest in: y.');
+  assert.equal(await store.getWatchlist(), null);
+  await store.putWatchlist('ZZZZ, QQQZ (Quux Corp)');
+  assert.equal(await store.getWatchlist(), 'ZZZZ, QQQZ (Quux Corp)');
+  assert.equal(await store.getProfile(), 'Strong interest in: y.', 'the watchlist is its own settings row');
   const tap = (id) => ({ tap_id: id, source: 'site', edition: '2026-10-06', story_id: 's', rating: 'up' });
   await store.addRatings([tap('t1'), tap('t2')]);
   await store.addRatings([tap('t1')]); // a retried batch
@@ -342,4 +346,37 @@ test('profile: Subscriptions lists the outlets you can open; the judge never see
   assert.equal(p.tone, 'plain');
   assert.equal(profileText(p), 'Strong interest in: agents.\nTone: plain.');
   assert.deepEqual(parseProfile('Strong interest in: agents.\nSubscriptions:').subscriptions, []);
+});
+
+test('profile: the Watchlist line takes symbols with ;-separated aliases, rejects the rest, and stops at 15', () => {
+  const p = parseProfile(
+    'Strong interest in: agents.\nWatchlist: zzzz, QQQZ (Quux Corp; Jane Doe), brk.b, not a symbol, ZZZZ, X (Y, Z)\n',
+  );
+  assert.deepEqual(p.watchlist.symbols, [
+    { symbol: 'ZZZZ', aliases: [] },
+    { symbol: 'QQQZ', aliases: ['Quux Corp', 'Jane Doe'] },
+    { symbol: 'BRK.B', aliases: [] },
+  ]);
+  // a duplicate, and commas inside parentheses (which split the entry) are rejected
+  assert.deepEqual(p.watchlist.rejected, ['not a symbol', 'ZZZZ', 'X (Y', 'Z)']);
+  assert.equal(profileText(p), 'Strong interest in: agents.', 'the judge never sees the watchlist');
+  assert.deepEqual(parseProfile('Strong interest in: agents.\nWatchlist:').watchlist, { symbols: [], rejected: [] });
+  // BRK-B and BRK.B are one symbol (Finnhub writes BRK.B), so the second is a duplicate
+  assert.deepEqual(parseProfile('Strong interest in: agents.\nWatchlist: zzzz-b, ZZZZ.B').watchlist, {
+    symbols: [{ symbol: 'ZZZZ.B', aliases: [] }],
+    rejected: ['ZZZZ.B'],
+  });
+  const many = Array.from({ length: 17 }, (_, i) => `A${String.fromCharCode(65 + i)}`).join(', ');
+  const capped = parseProfile(`Strong interest in: agents.\nWatchlist: ${many}`).watchlist;
+  assert.deepEqual([capped.symbols.length, capped.rejected], [15, ['AP', 'AQ']]);
+});
+
+test("profile: once the page's watchlist box saves a list, even an empty one, it replaces the Watchlist line", () => {
+  const p = parseProfile('Strong interest in: agents.\nWatchlist: ZZZZ');
+  assert.deepEqual(activeWatchlist(p, null), p.watchlist);
+  assert.deepEqual(activeWatchlist(p, 'qqqz (Quux Corp; Jane Doe)'), {
+    symbols: [{ symbol: 'QQQZ', aliases: ['Quux Corp', 'Jane Doe'] }],
+    rejected: [],
+  });
+  assert.deepEqual(activeWatchlist(p, ''), { symbols: [], rejected: [] });
 });

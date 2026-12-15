@@ -78,8 +78,15 @@ export function buildEdition(ctx, o, status) {
       urls: urls(id),
     })),
     below_cut: cut,
+    ...(o.watchlist?.section ? { watchlist: o.watchlist.section } : {}),
   };
 }
+
+/**
+ * edition.json without the watchlist: the run folder is the public Actions artifact, and the symbols
+ * you watch are personal (§3.11). The stored edition keeps it.
+ */
+export const editionFile = (edition) => JSON.stringify({ ...edition, watchlist: undefined }, null, 1);
 
 /** The run summary (§6.5) the store keeps for every published run, whatever its status. */
 export function buildRunSummary(ctx, o, status) {
@@ -154,6 +161,8 @@ export function buildRunSummary(ctx, o, status) {
         listed: listed.has(s.story_id),
       };
     }),
+    // per symbol raw -> named -> kept items, full news days and quote times (the store is private)
+    watchlist: o.watchlist?.report ?? null,
   };
 }
 
@@ -236,6 +245,17 @@ export function renderReport(ctx, o, status) {
       `${o.select.counts.list ?? 0} in the headline list`,
     );
   H.push('<h2>Funnel</h2>', `<p>${fn.map(esc).join(' → ')}</p>`);
+
+  // The watchlist in counts only: the report goes into the Actions artifact, and what you watch is personal.
+  const w = o.watchlist?.section;
+  if (w) {
+    const events = w.symbols.reduce((s, x) => s + x.events.length, 0);
+    const r = o.watchlist.report;
+    H.push(
+      '<h2>Watchlist</h2>',
+      `<p>${esc(`${w.status} · ${w.symbols.length} symbols · ${events} events · ${w.notices.length} notices${r ? ` · ${r.calls} calls, ${r.failed} failed · ${r.flags.length} sentences flagged as advice` : ''}`)}</p>`,
+    );
+  }
 
   if (o.select && o.assemble) {
     const stories = new Map(o.assemble.stories.map((s) => [s.story_id, s]));
@@ -410,10 +430,13 @@ export function renderReport(ctx, o, status) {
   const calls = llmCalls(ctx);
   if (calls.length) {
     const sum = (k) => calls.reduce((s, c) => s + (c[k] ?? 0), 0);
+    // The watchlist call's errors can quote its answer (a JSON parse error does), which names
+    // symbols, so for it the report keeps only the kind of error.
+    const watchlistCall = (c) => c.stage === 'watchlist';
     const tries = (c) =>
       (c.tries ?? [])
         .filter((t) => t.error)
-        .map((t) => `${t.status ?? 'net'} ${t.error}`.slice(0, 60))
+        .map((t) => (watchlistCall(c) ? String(t.status ?? 'net') : `${t.status ?? 'net'} ${t.error}`.slice(0, 60)))
         .join('; ');
     H.push(
       `<h2>LLM calls (${calls.length})</h2>`,
@@ -443,7 +466,7 @@ export function renderReport(ctx, o, status) {
           String(c.attempts),
           esc(c.finish),
           c.paid_cost_usd != null ? c.paid_cost_usd.toFixed(4) : '',
-          esc(c.error),
+          esc(watchlistCall(c) && c.error ? String(c.error).split(':')[0] : c.error),
           esc(tries(c)),
         ]),
       ),
@@ -467,7 +490,7 @@ export default {
     const file = path.join(ctx.outDir, 'report.html');
     fs.writeFileSync(file, renderReport(ctx, outputs, status));
     const edition = outputs.select && outputs.cards ? buildEdition(ctx, outputs, status) : null; // no edition without cards
-    if (edition) fs.writeFileSync(path.join(ctx.outDir, 'edition.json'), JSON.stringify(edition, null, 1));
+    if (edition) fs.writeFileSync(path.join(ctx.outDir, 'edition.json'), editionFile(edition));
     const summary = buildRunSummary(ctx, outputs, status);
     const { fetch, normalize } = outputs;
     const failed = fetch.health.filter((h) => !h.ok);

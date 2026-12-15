@@ -52,8 +52,11 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
       # The run folder, to read report.html or replay the day; also after a timeout. The LLM records
       # stay out: their prompts carry the reader profile, and the artifact is public in a public repo.
+      # So do the watchlist's recordings and stage output: they name the symbols you watch (§3.11).
       - name: Upload the run folder
         uses: actions/upload-artifact@v7
         if: always()
@@ -62,5 +65,7 @@ jobs:
           path: |
             out/runs/
             !out/runs/**/llm/
+            !out/runs/**/http/watchlist_*
+            !out/runs/**/*-watchlist.json
           retention-days: 30
           if-no-files-found: ignore

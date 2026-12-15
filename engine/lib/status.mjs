@@ -32,7 +32,11 @@ export function runStatus(outputs, llmLog = []) {
     }
   }
   for (const out of Object.values(outputs)) for (const f of out?.flags ?? []) reasons.push(f);
-  const caps = llmLog.map((c) => c.error ?? '').filter((e) => CAP.test(e));
+  // The watchlist (§3.11) never changes the brief's status: its own notices say what went wrong.
+  const caps = llmLog
+    .filter((c) => c.stage !== 'watchlist')
+    .map((c) => c.error ?? '')
+    .filter((e) => CAP.test(e));
   if (caps.some((e) => e.startsWith('cap_time')))
     reasons.push({
       level: 'degraded',
