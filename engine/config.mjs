@@ -1,5 +1,4 @@
-// Every tunable in one place (docs/DESIGN.md §7.1). Values come from the design and the
-// M0a probe; change them here, not in the adapters.
+// Every tunable in one place (docs/DESIGN.md §7.1). Change them here, not in the adapters.
 
 export const TZ = 'America/Los_Angeles'; // edition dates are local Pacific dates (§7.2)
 export const UA = 'morning-brief/0.2 (personal AI news digest)';
@@ -197,28 +196,27 @@ export const STREAMS = {
 // timestamp is trustworthy and within this many hours; everything else just fills the seen-set.
 export const BOOTSTRAP_HOURS = 48;
 
-// ---- M0c: the LLM stages ------------------------------------------------------------------
+// ---- the LLM stages -----------------------------------------------------------------------
 
-// Models (§7.4, decision D1, revised 2026-09-29: GPT-6 Luna on Azure, since the
-// Gemini free tier's Flash models answered 503 nearly all day). `judge` scores stories; `bulk`
-// extracts AINews events, groups units and writes cards and list summaries; `backup` (Gemini
-// Flash-Lite, free, another provider) judges whatever the judge leaves unscored. Luna costs about
-// $0.04 a run.
+// Models (§7.4, decision D1: GPT-6 Luna on Azure, since the Gemini free tier's Flash models could
+// answer 503 for most of a day). `judge` scores stories; `bulk` extracts AINews events, groups units
+// and writes cards and list summaries; `backup` (Gemini Flash-Lite, free, another provider) judges
+// whatever the judge leaves unscored. Luna costs about $0.04 a run.
 export const LLM = {
   models: { judge: 'azure:gpt-6-luna', bulk: 'azure:gpt-6-luna', backup: 'gemini-3.5-flash-lite' },
-  // Always sent explicitly (Gemini thinking level, Azure reasoning effort). On the 9/25 replay
+  // Always sent explicitly (Gemini thinking level, Azure reasoning effort). On a recorded day
   // Flash-Lite at `low` grouped by topic and `high` fixed most wrong merges; Luna at `high` grouped
   // the gold days with no wrong merges. Extraction at `medium` found 15 events, not 8.
-  // judge_backup: the backup model when it judges (M0c gate 5 measures low vs medium).
+  // judge_backup: the backup model when it judges (M0c gate 5 measured low vs medium).
   thinking: { judge: 'low', judge_backup: 'low', bulk: 'low', group: 'high', extract: 'medium' },
   roles: { group: 'bulk' }, // which model groups
-  // group: one call with high thinking, 46-105 s on 130-285 units, but 9/29 (298 units) passed 150 s
+  // group: one call with high thinking, 46-105 s on 130-285 units, but a 298-unit day passed 150 s
   // and fell back to no grouping. Luna writes about 200 tokens/s, so the call's 65K-token cap needs ~330 s.
   timeoutMs: { judge: 240_000, bulk: 150_000, backup: 150_000, group: 360_000 },
   maxCallsPerRun: 50,
   // No new call starts this long after the run began (cap_time), so a day of hung Azure requests
   // ends as a degraded edition inside digest.yml's 45-minute job, not as a cancelled job with no
-  // edition. Normal runs take 4-6 minutes; 10/14 took 23 (calls of 138-464 s that usually take 4-110).
+  // edition. Normal runs take 4-8 minutes; a slow day took 23 (calls of 138-464 s that usually take 4-110).
   maxRunMs: 30 * 60_000,
   // HTTP requests, retries included: the free tier allows gemini-3.8-flash 20 a day, and failed
   // attempts count (8 = 2 chunks x 4 attempts). A Luna run sends about 30 (judge, extract, group,
@@ -230,7 +228,7 @@ export const LLM = {
   backoffS: [5, 15, 45], // 4 attempts on 429/500/503/504 or a network error, ±20% jitter
   maxRetryAfterS: 60,
   // Paid prices per million tokens [in, out], to show what a run would cost after an upgrade; the free tier is $0.
-  // Azure deployments (named after their model) bill every call against the account (list prices, 2026-09-22).
+  // Azure deployments (named after their model) bill every call (list prices, September 2026).
   paidPrices: { 'gemini-3.8-flash': [0.75, 3.75], 'azure:gpt-6-sol': [2, 10], 'azure:gpt-6-luna': [0.1, 0.5] },
   // Hard limits on billed (Azure) calls, checked before sending: output per call, and a run's spend
   // plus the expected cost of calls in flight. A Sol judge run is about $0.40-0.55 (200 stories).
@@ -268,7 +266,7 @@ export const WATCHLIST = {
   maxFailuresInARow: 3,
 };
 
-// Popularity evidence (§3.4): v1 thresholds fitted to 9/24; refit after 14 days of logs.
+// Popularity evidence (§3.4): thresholds fitted to one busy recorded day.
 export const POPULARITY = {
   hn_points: { strong: 150, very: 400 },
   techmeme_outlets: { strong: 10, very: 15 }, // homepage "More" count; river-only stories are just present
@@ -284,9 +282,9 @@ export const JUDGE = { chunks: 2, maxMembers: 5, snippetChars: 300, budgetMs: 8 
 
 // Select (§3.6). staleModelHours: a model first listed this long before the window opened is
 // not new today (a 1-day buffer, since OpenRouter sometimes lists a model a day before launch).
-// inflatedShare: the share of AI stories rated 3+ above which scoring looks inflated (provisional,
-// to be fitted on the backfilled September days). listMax / listMinScore: the headline list under
-// the cards (D8, decided 2026-09-30): at most 15 stories, and none below importance + relevance 6.
+// inflatedShare: the share of AI stories rated 3+ above which scoring looks inflated (provisional).
+// listMax / listMinScore: the headline list under the cards (D8): at most 15 stories, and none
+// below importance + relevance 6.
 export const SELECT = {
   cardBudget: 8,
   laneMax: 2,

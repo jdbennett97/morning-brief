@@ -194,14 +194,14 @@ export function assembleStory(g, ctx) {
     ),
   ].sort();
   // A community post the grouping call merged in (no shared key) can't become the story's link: if
-  // the merge is wrong (9/25: "Opus 5.5 is good at explainer videos" in the launch), the card still
+  // the merge is wrong ("Opus 5.5 is good at explainer videos" in the launch), the card still
   // points at the launch.
   const communityOnly = new Set(
     units.length > 1 ? units.filter((u) => u.families.every((f) => f === 'community')).flatMap((u) => u.item_ids) : [],
   );
   // A changelog entry is one line on a docs page: when an article from an outlet you can open
   // (yours or an established one) covers the story, the article is the link and the entry stays
-  // among the extra links. You rated GPT-6 Sol/Luna's changelog link (9/22) "just a docs page".
+  // among the extra links.
   const isCoverage = (it) =>
     !communityOnly.has(it.id) &&
     primaryRank(it) >= 5 &&

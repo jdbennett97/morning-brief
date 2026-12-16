@@ -1,5 +1,4 @@
-// LLM calls through the Gemini API's generateContent (docs/DESIGN.md §7.4, confirmed by the M0a
-// preflight), or, for a model named `azure:<deployment>`, Azure OpenAI's Responses API (strict
+// LLM calls through the Gemini API's generateContent (docs/DESIGN.md §7.4), or, for a model named `azure:<deployment>`, Azure OpenAI's Responses API (strict
 // json_schema, reasoning effort = the thinking level). One small interface for both.
 //
 // - The key goes in the x-goog-api-key (Gemini) or api-key (Azure) header, never in a URL, a log

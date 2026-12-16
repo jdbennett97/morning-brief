@@ -1,10 +1,10 @@
 // Stage 4: group units into stories and screen out non-AI and promotional stories (docs/DESIGN.md
 // §3.3), one bulk call. The answer lists only stories of 2+ units, single units that continue a
 // recently shown story, and stories to drop; every unit it doesn't mention is its own story.
-// (Asking the bulk model to list all ~220 units lost a quarter of them on 9/25, so omission now
+// (Asking the bulk model to list all ~220 units lost a quarter of them, so omission now
 // means "alone".) Screening is per story, not per unit: when the model dropped units one by one,
-// code restored the popular ones as singletons, which split 6 of the 8 gold pairs it missed (9/22,
-// 9/24). Code then checks the answer: each unit at most once, a dropped story with an official,
+// code restored the popular ones as singletons, which split 6 of the 8 gold pairs it missed.
+// Code then checks the answer: each unit at most once, a dropped story with an official,
 // research or popular unit kept whole, `continues` only to a recently shown story, no giant
 // stories, and a sane keep rate. If Azure's content filter refuses the call, it is retried once
 // without the units that mention sexual content, which then stand alone. If the call fails, every
@@ -16,7 +16,7 @@ import { promptSchema, promptText } from '../lib/prompts.mjs';
 import { truncate } from '../lib/text.mjs';
 
 const DAY_MS = 864e5;
-// A title that names AI outright can't be "not_ai" (the bulk model over-drops these; 9/25 replay).
+// A title that names AI outright can't be "not_ai" (the bulk model over-drops these).
 // Only a restore guard: a keyword filter would miss most AI stories, but a match is reliable.
 const AI_TERMS =
   /\b(A\.?I\.?|AGI|LLMs?|GPT[-\w.]*|ChatGPT|Claude|Gemini|Gemma|Llama|Qwen\w*|DeepSeek|Mistral|Grok|Copilot|OpenAI|Anthropic|DeepMind|Hugging ?Face|artificial intelligence|machine learning|neural|transformers?|agents?|agentic|chatbots?|subagents?|inference|RLHF|fine-?tun\w*)\b/i;

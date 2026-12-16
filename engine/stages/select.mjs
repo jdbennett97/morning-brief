@@ -72,7 +72,7 @@ export const staleModels = (s, cut) =>
 /**
  * The vendor's own confirmation: its changelog or weights, or a lab post. A lab post alone counts
  * only if it names a model first seen in this window: "Introducing Gemini 3.8 Live with Live
- * Avatar" (9/24) is a feature for a model DeepMind announced on 9/15, not a release.
+ * Avatar" was a feature for a model DeepMind had announced 9 days earlier, not a release.
  */
 function vendorConfirmed(s, cut) {
   const own = s.official.artifacts.filter((a) => a.vendor === s.vendor && a.kind !== 'openrouter_new');
@@ -153,7 +153,7 @@ export function placeStory(s, j, knownIds, { staleBefore = null } = {}) {
   }
   // A top lab's own confirmed version bump (a version number above every one it listed before, with
   // no variant word) is not a variant, whatever the judge says: on the L1 backtest the judge called
-  // Muse Spark 1.3 (9/03) a variant because the story's headline was its Contributor tier.
+  // Muse Spark 1.3 a variant because the story's headline was its Contributor tier.
   const confirmedBump =
     s.official.tier1_vendor &&
     ((s.official.independent_confirmations >= 2 && versionBump(s, knownIds)) || listingConfirmed(s, knownIds));
@@ -290,8 +290,8 @@ export function select(
   const lane = laneAll.slice(0, Math.max(0, Math.min(conf.laneMax, conf.cardBudget - cards.length)));
   for (const id of laneAll.slice(lane.length))
     placements[id] = { ...P(id), placement: 'below', below_reason: 'lane_full' };
-  // A story you've seen comes back only as a card: an update that gets no card isn't listed (on
-  // 10/07, three of 10/06's stories came back in the list as thin updates).
+  // A story you've seen comes back only as a card: an update that gets no card isn't listed
+  // (otherwise yesterday's stories return to the list as thin updates).
   const isUpdate = (id) => P(id).followup === 'substantive_update';
   const overflow = [...worth.slice(cap), ...ids('overflow')].filter((id) => !isUpdate(id));
   for (const id of worth.slice(cap)) placements[id] = { ...P(id), overflowed: true };

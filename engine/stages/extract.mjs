@@ -1,7 +1,7 @@
 // Stage 2: AINews issues -> separate events (docs/DESIGN.md §3.2 step 1). Each issue is cut into
 // parts at its "## " section headings (at most AINEWS.partChars each), one bulk call per part:
 // asked for a whole 30K-character issue at once, the model covered about 30% of its links and
-// skipped whole sections (9/25). The model names links by their [n] number in the issue text, so
+// skipped whole sections. The model names links by their [n] number in the issue text, so
 // every kept link really appears in the issue. An event two parts both report (they cite a link
 // in common) becomes one. Each event becomes a `social` item; its links become its URL and
 // aliases, so it merges with other items about the same thing. Image and CDN links are dropped.

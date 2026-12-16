@@ -5,6 +5,7 @@
 //
 //   node server.mjs                   the store by its keys: Supabase when they are set, else out/store/
 //   node server.mjs --store files     out/store/: preview without touching the real database
+//   node server.mjs --demo            the sample edition in demo/, with no keys or .env (npm run demo)
 //   PORT=8001 node server.mjs         another port (default 8000)
 
 import fs from 'node:fs';
@@ -12,6 +13,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { STORE } from './engine/config.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const SITE = path.join(ROOT, 'site');
@@ -28,10 +30,22 @@ const MIME = {
   '.ico': 'image/x-icon',
 };
 
-const { values: opt } = parseArgs({ options: { store: { type: 'string' } } });
-if (fs.existsSync(path.join(ROOT, '.env'))) process.loadEnvFile(path.join(ROOT, '.env'));
-const keys = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SECRET_KEY);
-process.env.BRIEF_STORE = opt.store ?? (keys ? 'supabase' : 'files'); // read by netlify/lib/gate.mjs
+const { values: opt } = parseArgs({
+  options: { store: { type: 'string' }, demo: { type: 'boolean', default: false } },
+});
+if (opt.demo) {
+  // A files store copied from demo/ on every start, so ratings work and the sample stays as shipped.
+  STORE.dir = path.join(ROOT, 'out', 'demo');
+  fs.rmSync(STORE.dir, { recursive: true, force: true });
+  fs.cpSync(path.join(ROOT, 'demo'), STORE.dir, { recursive: true });
+  process.env.BRIEF_STORE = 'files';
+  process.env.SHARED_SECRET = 'demo';
+  process.env.BRIEF_TODAY = fs.readdirSync(path.join(STORE.dir, 'editions')).sort().at(-1).replace('.json', '');
+} else {
+  if (fs.existsSync(path.join(ROOT, '.env'))) process.loadEnvFile(path.join(ROOT, '.env'));
+  const keys = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SECRET_KEY);
+  process.env.BRIEF_STORE = opt.store ?? (keys ? 'supabase' : 'files'); // read by netlify/lib/gate.mjs
+}
 
 // Every function with a path (scheduled ones have none), by that path.
 const routes = new Map();
@@ -81,8 +95,8 @@ const server = http.createServer(async (req, res) => {
 
 const port = Number(process.env.PORT ?? 8000);
 server.listen(port, '127.0.0.1', () => {
-  console.log(
-    `\n  http://localhost:${port}  (store: ${process.env.BRIEF_STORE}; functions: ${[...routes.keys()].join(', ')})\n`,
-  );
+  const at = `http://localhost:${server.address().port}`;
+  if (opt.demo) return console.log(`\n  Demo: open ${at} and enter the access key: demo\n`);
+  console.log(`\n  ${at}  (store: ${process.env.BRIEF_STORE}; functions: ${[...routes.keys()].join(', ')})\n`);
   if (!process.env.SHARED_SECRET) console.log('  SHARED_SECRET is not set in .env, so every API call answers 401.\n');
 });

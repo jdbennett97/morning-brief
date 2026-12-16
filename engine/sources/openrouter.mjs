@@ -1,6 +1,6 @@
 // OpenRouter model catalog, diffed against yesterday (docs/DESIGN.md §4 stream 6, official).
 // The only source that reliably catches closed models within hours. `created` is OpenRouter's
-// own listing time, not the release date (Command A+, a May model, was listed on 9/22), so it's
+// own listing time, not the release date (Command A+, a May model, was listed in September), so it's
 // kept as extra.listed_at and used only for the bootstrap cut. Ids with ':' (batch/free
 // variants) are not separate models: they count under their base id, so a model listed only
 // as ':free' is still caught. Ids starting with '~' are aliases and are dropped.

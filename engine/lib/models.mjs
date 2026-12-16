@@ -1,6 +1,6 @@
 // When a model was first named (docs/DESIGN.md §3.6, stale releases). Coverage of a model that
-// came out days ago must not come back as a launch: on 9/25, AINews recaps of Opus 5.5 (listed
-// 9/22), MiMo-V2.6-Pro (9/21) and Gemini 3.8 Flash (9/02) all became Big news. The facts come
+// came out days ago must not come back as a launch: on one recorded day, recaps of three models
+// listed 3 to 23 days earlier all became Big news. The facts come
 // from today's official lists (OpenRouter listing times, HF repo creation times) and every dated
 // lab feed entry, so a feature post about a model a lab announced last week is known too.
 

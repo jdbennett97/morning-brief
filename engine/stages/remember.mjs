@@ -1,10 +1,10 @@
 // Stage 9: story memory write-back (docs/DESIGN.md §3.9). Stories shown as cards or in the
 // headline list are remembered (60 days) so later runs suppress rehashes and judge follow-ups: a
-// list story has a summary, so you've seen it (the M0d week: 12 of 14 repeats were list stories
+// list story has a summary, so it has been seen (in the M0d week, 12 of 14 repeats were list stories
 // coming back as cards or after the listing expired). List stories are also "listed", which
 // keeps them out of the list for 3 days whatever the judge says. "Didn't make the cut" headlines
-// are remembered too (tier 'below_cut', the headline as the facts): on 10/07 two of 10/06's came
-// back as cards. This changes ctx.state only; run.mjs saves state only for a run that didn't fail,
+// are remembered too (tier 'below_cut', the headline as the facts), or they
+// can come back as cards the next day. This changes ctx.state only; run.mjs saves state only for a run that didn't fail,
 // so a failed run can't swallow a model release.
 
 import { MEMORY } from '../config.mjs';

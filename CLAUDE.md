@@ -71,4 +71,3 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 - `docs/DESIGN.md` is the source of truth. Build milestone by milestone (M0a → M0b → M0c → M0d → M1), and don't start a milestone until the previous one's gate passes.
 - Node only for the engine (>= 22, ES modules), so it shares code with the JS Netlify functions. Keep dependencies minimal: the design allows `fast-xml-parser` and `node-html-parser`, and no LLM SDK. ESLint and Prettier are allowed as dev tooling (devDependencies only; `npm run lint`, `npm run format`, both checked in CI); the runtime-dependency rule is unchanged.
-- The old engine lives in its own folder and repo. It was retired at the M1 cutover (2026-10-06): its "Morning AI Digest" workflow is disabled and v2 sends the brief. Keep it for reference; don't re-enable it unless asked.

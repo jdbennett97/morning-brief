@@ -2,6 +2,8 @@
 
 How to run Morning Brief yourself: locally first, then with a database, then deployed. How it works is in [DESIGN.md](DESIGN.md); what is stored where is §7.3.
 
+To see the page first, with no keys, run `npm ci`, then `npm run demo`, and open http://localhost:8000 with the access key `demo`.
+
 ## 1. Run it locally
 
 1. Install Node 22 or newer, then `npm ci`.
@@ -22,7 +24,7 @@ How to run Morning Brief yourself: locally first, then with a database, then dep
    - `node engine/run.mjs`: a full dry run, about $0.03-0.04 of GPT-6 Luna. The report is `out/runs/<edition>/report.html`, the brief `edition.json`, and state is kept in `out/state/`.
    - `node engine/run.mjs --publish`: the daily run. It skips a day already published, and stores the edition, a run summary and state. Without database keys the store is `out/store/`.
 
-DESIGN §7.6 lists more options (replays, `--from`, `--until`).
+More options (replays, `--from`, `--until`) are at the top of `engine/run.mjs`.
 
 ## 2. The database (Supabase, free)
 
@@ -54,6 +56,8 @@ GitHub Actions runs the engine each morning (`.github/workflows/digest.yml`), Ne
    - for a watchlist, `FINNHUB_API_KEY` and `SEC_USER_AGENT`
 
    The values are the ones in your `.env`. From a terminal, `gh secret set <NAME>` asks for each value instead.
+
+   If your copy of the repo is public, other people can read the run logs and download the artifacts. Those leave out your profile and your watchlist, but they show which stories you were given and their scores.
 2. Make sure the database has your profile: `node tools/store.mjs push-profile`. A published run reads it from there and stops if it's missing.
 3. Try it: **Actions → Daily brief → Run workflow**. A full run takes 5-10 minutes and costs about $0.03-0.04 of GPT-6 Luna. Afterwards the `editions` table has today's row, and the run's **Artifacts** hold its folder, including `report.html`.
 
@@ -75,7 +79,7 @@ The 13:05 UTC trigger starts the workflow through GitHub's API, so Netlify needs
 
 1. On [app.netlify.com](https://app.netlify.com), choose **Add new project → Import an existing project → GitHub**, and pick this repository with the branch `main`. `netlify.toml` sets the rest (publish `site`, functions `netlify/functions`), so leave the build settings as they are.
 2. In **Project configuration → Environment variables**, add these, marking the keys as secret:
-   - `SHARED_SECRET`: the site's access key, the same as in your `.env`.
+   - `SHARED_SECRET`: the site's access key, the same as in your `.env`. Make it long and random, since anyone can find the site's URL: `node -e "console.log(crypto.randomUUID())"` prints one.
    - `SUPABASE_URL` and `SUPABASE_SECRET_KEY`.
    - `GH_REPO`: `owner/name` of this repository.
    - `GH_TOKEN`: the token from 3.2.

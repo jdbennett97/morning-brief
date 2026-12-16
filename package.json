@@ -1,15 +1,17 @@
 {
   "name": "morning-brief",
   "private": true,
+  "description": "A once-a-day AI news brief that ranks stories instead of sites, and says so on quiet days",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
+    "demo": "node server.mjs --demo",
     "brief": "node engine/run.mjs",
     "test": "node --test \"test/**/*.test.mjs\"",
     "probe": "node tools/probe.mjs",
-    "preflight": "node tools/preflight.mjs",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

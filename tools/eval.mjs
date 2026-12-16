@@ -243,7 +243,7 @@ function evalGrouping(runDir) {
   for (const [a, b] of g.same) parent[find(a)] = find(b);
   const goldOf = new Map(Object.entries(runOf).flatMap(([gid, uids]) => uids.map((uid) => [uid, gid])));
   // A merged pair is scored only when both units are in the gold set; pairs with a unit the gold
-  // set doesn't cover (9/24: most of the 14-unit Meta Connect story, one story by D7) are counted
+  // set doesn't cover (most of a 14-unit keynote story, one story by D7) are counted
   // apart, with the stories they come from.
   let pairs = 0;
   let right = 0;

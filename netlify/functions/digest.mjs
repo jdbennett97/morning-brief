@@ -9,7 +9,7 @@ export default async (req) => {
   if (!authorized(req)) return json(401, { error: 'unauthorized' });
   try {
     const db = store();
-    const today = editionDate(new Date());
+    const today = process.env.BRIEF_TODAY ?? editionDate(new Date()); // BRIEF_TODAY: the demo's sample day
     const row = (await db.getEdition(today)) ?? (await db.lastEdition());
     if (!row) return json(404, { error: 'no edition yet' });
     return json(200, { today, trigger: row.trigger, edition: row.data });

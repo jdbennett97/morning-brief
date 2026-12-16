@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Backfill (docs/DESIGN.md §1 test data, §10 M0c): a replayable recording of a past day, for the
-// grouping gold set (9/22, 9/24) and the release backtest (Aug 31-Sep 24). It is written in the
+// grouping gold set and the release backtest (September 2026). It is written in the
 // same layout as a live run's http/ folder, so `node engine/run.mjs --replay <dir>` replays it.
 //
 // As of the day (sources that keep history):

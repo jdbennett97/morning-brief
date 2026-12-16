@@ -4,8 +4,8 @@
 //
 // Matching today's story to memory:
 //   1. a url:, arxiv:, hf: or hnitem: key in common, or >= 2 shared keys of any kind, links it (one HN
-//      thread is one story: on 10/07 a story seen the day before came back under new articles and
-//      the same thread);
+//      thread is one story: a story can come back a day later under new articles and the same
+//      thread);
 //   2. otherwise the grouping call's `continues` decides. A single gh: or model: key never links.
 // A matched story with no canonical URL beyond the ones already shown is a rehash (suppressed in
 // code); with at least one new URL it is a follow-up candidate, judged with a memory line.

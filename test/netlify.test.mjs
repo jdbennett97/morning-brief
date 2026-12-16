@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -265,6 +267,25 @@ test('trigger: re-enables a workflow GitHub switched off for inactivity, never o
   };
   assert.deepEqual(await run('disabled_inactivity'), { enabled: true, calls: ['GET', 'PUT', 'POST'] });
   assert.deepEqual(await run('disabled_manually'), { enabled: false, calls: ['GET', 'POST'] });
+});
+
+test("npm run demo: the sample edition is served as today's, with no .env, and holds nothing personal", async (t) => {
+  const server = spawn(process.execPath, ['server.mjs', '--demo'], { env: { ...process.env, PORT: '0' } });
+  t.after(() => server.kill());
+  const [line] = await once(server.stdout, 'data');
+  const url = /http:\/\/localhost:\d+/.exec(String(line))[0];
+  assert.equal((await fetch(`${url}/`)).status, 200);
+  assert.equal((await fetch(`${url}/api/digest`)).status, 401);
+  const { today, edition } = await (await fetch(`${url}/api/digest`, { headers: { 'x-digest-key': 'demo' } })).json();
+  assert.equal(today, edition.edition);
+  assert.ok(edition.tiers.some((tier) => tier.stories.length) && edition.list.length);
+  const box = await (await fetch(`${url}/api/watchlist`, { headers: { 'x-digest-key': 'demo' } })).json();
+  assert.deepEqual(
+    box.symbols.map((x) => x.symbol),
+    ['AAPL', 'MSFT'], // demo/watchlist.txt, never the local interests.md
+  );
+  assert.equal(edition.watchlist, undefined); // Finnhub's free tier doesn't allow publishing its data
+  assert.doesNotMatch(JSON.stringify(edition), /matched_interest|unlocked_article_code|accessToken/);
 });
 
 /** Local imports of a module, recursively (`import ... from './x.mjs'`), as repo-relative paths. */
